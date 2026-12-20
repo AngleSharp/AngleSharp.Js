@@ -66,6 +66,12 @@ var config = Configuration.Default
 
 A library that is a service of the context but not part of the registration is not exposed to scripts. An application can add its own types with `[DomName]` attributes and `[assembly: GenerateDomRegistration("MyApp.AppDom")]`, or declare members by hand on the `DomRegistry` (see AngleSharp's documentation).
 
+#### Trimmed and natively compiled (AoT) applications
+
+Publishing with `PublishTrimmed` or `PublishAot` turns the reflected DOM off: the package's build targets set the feature switch `AngleSharp.Js.DomReflection.IsSupported` to false, which trims the reflection away. A context then needs a registration, and running a script without one throws a `NotSupportedException` saying so, instead of failing later on members trimming removed. Set the MSBuild property `AngleSharpJsDomReflection` to `true` to keep the reflection anyway, e.g. together with a descriptor that preserves the DOM.
+
+Some arguments are still converted by reflection over the type of the parameter, as AngleSharp hands it over without trimming annotations: a WebIDL union (a class converting implicitly from several types, e.g. `HeadersInit` of `new Headers({ ... })` in AngleSharp.Io) only works if the application keeps the implicit operators of the type, and a sequence, record or promise over a value type only if native code for that instantiation exists. Dictionaries (e.g. `EventInit`), enums, callbacks, sequences of objects and promises of objects work.
+
 ### `WithEventLoop()`
 
 ```cs
