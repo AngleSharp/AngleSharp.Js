@@ -133,24 +133,86 @@ namespace AngleSharp.Js.Cache
                 return type;
             }
 
-            var best = default(Type);
-            var ordered = _registry.Ordered;
+            var candidates = new List<RegisteredType>();
 
-            //  Registration order breaks a tie between unrelated interfaces, so the outcome does
-            //  not depend on the order reflection happens to list them in. A mixin is no link of
-            //  the prototype chain, so it never is the prototype of an object.
-            for (var i = 0; i < ordered.Count; i++)
+            //  A mixin is no link of the prototype chain, so it never is the prototype of an object.
+            foreach (var registered in _registry.Ordered)
             {
-                var candidate = ordered[i];
-
-                if (!candidate.IsMixin && candidate.Type.IsAssignableFrom(type) &&
-                    (best == null || best.IsAssignableFrom(candidate.Type) && best != candidate.Type))
+                if (!registered.IsMixin && registered.Type.IsAssignableFrom(type))
                 {
-                    best = candidate.Type;
+                    candidates.Add(registered);
                 }
             }
 
-            return best ?? typeof(Object);
+            var best = default(RegisteredType);
+            var bestDepth = 0;
+
+            foreach (var candidate in candidates)
+            {
+                if (!IsRefined(candidate, candidates))
+                {
+                    var depth = GetDepth(candidate);
+
+                    //  Between unrelated types the longer prototype chain wins, then the one
+                    //  registered last, as a later library refines an earlier one.
+                    if (best == null || depth >= bestDepth)
+                    {
+                        best = candidate;
+                        bestDepth = depth;
+                    }
+                }
+            }
+
+            return best?.Type ?? typeof(Object);
+        }
+
+        //  Gets whether another candidate is more derived than the given one.
+        private static Boolean IsRefined(RegisteredType candidate, List<RegisteredType> candidates)
+        {
+            foreach (var other in candidates)
+            {
+                if (other != candidate && (candidate.Type.IsAssignableFrom(other.Type) || IsVariantRefined(candidate, other, candidates)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        //  A class sharing the interface object of an interface it implements only stands for that
+        //  interface: the EventTarget class is there for "new EventTarget()", so an interface
+        //  deriving from IEventTarget is more derived than it, though not assignable to it.
+        private static Boolean IsVariantRefined(RegisteredType candidate, RegisteredType other, List<RegisteredType> candidates)
+        {
+            if (!candidate.Type.IsClass || other.Type.IsAssignableFrom(candidate.Type))
+            {
+                return false;
+            }
+
+            foreach (var shared in candidates)
+            {
+                if (shared.Type.IsInterface && shared.Interface == candidate.Interface &&
+                    shared.Type.IsAssignableFrom(candidate.Type) && shared.Type.IsAssignableFrom(other.Type))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private Int32 GetDepth(RegisteredType registered)
+        {
+            var depth = 0;
+
+            while (registered.BaseType != null)
+            {
+                registered = _registry.Types[registered.BaseType];
+                depth++;
+            }
+
+            return depth;
         }
 
         private DomShape BuildShape(Type type)
