@@ -96,14 +96,17 @@ namespace AngleSharp.Js
 
         private static Int32 Score(MethodBase method, JsValue[] arguments, Int32 count)
         {
-            var parameters = method.GetParameters();
-            var offset = MethodDescription.Of(method).HasReceiver ? 1 : 0;
+            var description = MethodDescription.Of(method);
+            var parameters = description.Parameters;
+            var offset = description.HasReceiver ? 1 : 0;
             var available = parameters.Length - offset;
             var required = 0;
 
-            for (var i = offset; i < parameters.Length; i++)
+            var last = description.TakesParamArray ? parameters.Length - 1 : parameters.Length;
+
+            for (var i = offset; i < last; i++)
             {
-                if (!parameters[i].IsOptional && !parameters[i].IsDefined(typeof(ParamArrayAttribute), false))
+                if (!parameters[i].IsOptional)
                 {
                     required++;
                 }
@@ -128,6 +131,13 @@ namespace AngleSharp.Js
         {
             var target = Nullable.GetUnderlyingType(type) ?? type;
             var info = target.GetTypeInfo();
+
+            //  WebIDL any takes everything; an object better than Object does, which gets the bytes
+            //  of a buffer source, and a primitive worse than a parameter of its own type
+            if (target == typeof(JsValue))
+            {
+                return value is ObjectInstance ? 2 : 1;
+            }
 
             if (value.IsNumber())
             {

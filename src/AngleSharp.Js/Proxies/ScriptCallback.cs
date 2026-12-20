@@ -4,6 +4,7 @@ namespace AngleSharp.Js.Proxies
     using Jint.Native;
     using Jint.Native.Function;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Generic;
     using System.Linq;
     using System.Linq.Expressions;
@@ -31,12 +32,18 @@ namespace AngleSharp.Js.Proxies
         public EngineInstance Engine { get; }
 
         /// <summary>
+        /// Gets the method calling a delegate of the type.
+        /// </summary>
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.DelegateInvoke)]
+        public static MethodInfo GetInvoke(Type type) => type.GetTypeInfo().GetDeclaredMethod("Invoke");
+
+        /// <summary>
         /// Gets if the delegate type takes its arguments as a list: its one parameter is an
         /// Object[] (or a read-only list of objects), and it gives an object or nothing.
         /// </summary>
         public static Boolean IsVariadic(Type type)
         {
-            var invoke = type.GetTypeInfo().GetDeclaredMethod("Invoke");
+            var invoke = GetInvoke(type);
             var parameters = invoke?.GetParameters();
 
             return parameters != null && parameters.Length == 1 &&
@@ -46,7 +53,7 @@ namespace AngleSharp.Js.Proxies
 
         public static Delegate Create(Type type, Function function, EngineInstance engine)
         {
-            var invoke = type.GetTypeInfo().GetDeclaredMethod("Invoke");
+            var invoke = GetInvoke(type);
             var target = new ScriptCallback(function, engine);
             return InvokeMethod.ReturnType == invoke.ReturnType
                 ? InvokeMethod.CreateDelegate(type, target)
@@ -90,9 +97,10 @@ namespace AngleSharp.Js.Proxies
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, Func<Delegate, Object[], Object>> Invokers =
             new System.Collections.Concurrent.ConcurrentDictionary<Type, Func<Delegate, Object[], Object>>();
 
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.CallbackExpression)]
         private static Func<Delegate, Object[], Object> CreateInvoker(Type type)
         {
-            var invoke = type.GetTypeInfo().GetDeclaredMethod("Invoke");
+            var invoke = GetInvoke(type);
             var callback = Expression.Parameter(typeof(Delegate), "callback");
             var arguments = Expression.Parameter(typeof(Object[]), "arguments");
             var call = Expression.Call(Expression.Convert(callback, type), invoke, Expression.Convert(arguments, invoke.GetParameters()[0].ParameterType));

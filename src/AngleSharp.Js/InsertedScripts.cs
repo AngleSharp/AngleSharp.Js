@@ -27,25 +27,45 @@ namespace AngleSharp.Js
         /// </summary>
         public static List<IHtmlScriptElement> FindUnstarted(Object target, Object[] arguments)
         {
-            var found = default(List<IHtmlScriptElement>);
-            Add(target, ref found);
+            var search = new Search(target);
+            AddArguments(arguments, 0, ref search);
+            return search.Found;
+        }
 
-            foreach (var argument in arguments)
+        /// <summary>
+        /// Finds the scripts a call of an extension method may insert, whose target is the first
+        /// of the arguments.
+        /// </summary>
+        public static List<IHtmlScriptElement> FindUnstarted(Object[] arguments)
+        {
+            if (arguments.Length == 0)
             {
+                return null;
+            }
+
+            var search = new Search(arguments[0]);
+            AddArguments(arguments, 1, ref search);
+            return search.Found;
+        }
+
+        private static void AddArguments(Object[] arguments, Int32 start, ref Search search)
+        {
+            for (var i = start; i < arguments.Length; i++)
+            {
+                var argument = arguments[i];
+
                 if (argument is Array items)
                 {
                     foreach (var item in items)
                     {
-                        Add(item, ref found);
+                        Add(item, ref search);
                     }
                 }
                 else
                 {
-                    Add(argument, ref found);
+                    Add(argument, ref search);
                 }
             }
-
-            return found;
         }
 
         /// <summary>
@@ -55,18 +75,17 @@ namespace AngleSharp.Js
         /// </summary>
         public static List<IHtmlScriptElement> FindUnstarted(Object target, JsValue[] arguments)
         {
-            var found = default(List<IHtmlScriptElement>);
-            Add(target, ref found);
+            var search = new Search(target);
 
             for (var i = 0; i < arguments.Length; i++)
             {
                 if (arguments[i] is IDomProxy proxy)
                 {
-                    Add(proxy.Value, ref found);
+                    Add(proxy.Value, ref search);
                 }
             }
 
-            return found;
+            return search.Found;
         }
 
         /// <summary>
@@ -101,18 +120,97 @@ namespace AngleSharp.Js
         public static Boolean TakeRan(IElement element) =>
             element is IHtmlScriptElement script && Ran.Remove(script);
 
-        private static void Add(Object candidate, ref List<IHtmlScriptElement> found)
+        private static void Add(Object candidate, ref Search search)
         {
-            if (candidate is IHtmlScriptElement script && !script.IsScriptStarted())
+            if (candidate is IHtmlScriptElement script)
             {
-                (found ??= new List<IHtmlScriptElement>()).Add(script);
+                search.Add(script);
             }
-            else if (candidate is IDocumentFragment fragment)
+            else if (candidate is IDocumentFragment fragment && !(fragment is IShadowRoot))
             {
                 //  the children of a fragment are what is inserted
                 foreach (var child in fragment.ChildNodes)
                 {
-                    Add(child, ref found);
+                    if (child is IHtmlScriptElement childScript)
+                    {
+                        search.Add(childScript);
+                    }
+                    else if (child is IElement element && search.IsIntoDocument)
+                    {
+                        AddDescendants(element, ref search);
+                    }
+                }
+            }
+            else if (candidate is IElement element && search.IsIntoDocument && !element.IsConnected())
+            {
+                AddDescendants(element, ref search);
+            }
+        }
+
+        //  AngleSharp starts the scripts of a subtree once it gets into the document, so those
+        //  nested in an element inserted there run before the insertion returns as well. Walking
+        //  every subtree a call is given would make any call taking an element (e.g. contains)
+        //  cost as much as its subtree, so it is only done for one going into the document.
+        private static void AddDescendants(IElement root, ref Search search)
+        {
+            var pending = new Stack<INode>();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+
+                if (node is IHtmlScriptElement script)
+                {
+                    search.Add(script);
+                    continue;
+                }
+
+                var children = node.ChildNodes;
+
+                //  pushed backwards, so that they are found in tree order, as AngleSharp runs them
+                for (var i = children.Length - 1; i >= 0; i--)
+                {
+                    if (children[i] is IElement child)
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// What is found for one call, and if what it gets is inserted into the document, which is
+        /// only worked out when an element is given.
+        /// </summary>
+        private struct Search
+        {
+            private readonly Object _target;
+            private Boolean? _isIntoDocument;
+
+            public Search(Object target)
+            {
+                _target = target;
+                _isIntoDocument = null;
+                Found = null;
+
+                //  A fragment is emptied by being inserted, i.e. as an argument. Looking through the
+                //  one that is called would make filling or reading it quadratic to its children.
+                if (target is IHtmlScriptElement script)
+                {
+                    Add(script);
+                }
+            }
+
+            public List<IHtmlScriptElement> Found { get; private set; }
+
+            public Boolean IsIntoDocument => _isIntoDocument ??= _target is INode node && node.IsConnected();
+
+            public void Add(IHtmlScriptElement script)
+            {
+                if (!script.IsScriptStarted())
+                {
+                    (Found ??= new List<IHtmlScriptElement>()).Add(script);
                 }
             }
         }

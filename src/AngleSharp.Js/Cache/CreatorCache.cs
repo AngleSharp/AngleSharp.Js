@@ -4,6 +4,7 @@ using AngleSharp.Js.Proxies;
 using Jint.Native.Object;
 using Jint.Runtime.Descriptors;
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,6 +28,8 @@ namespace AngleSharp.Js.Cache
         /// from other types, as an object without DOM members would be of no use to a script.
         /// A type only converting away (Url to Uri) is no union and remains what it is.
         /// </summary>
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.UnionConversions)]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = DomReflection.UnionConversions)]
         public static MethodInfo GetGivenConversion(this Type type)
         {
             if (type == typeof(void) || type == typeof(String) || !type.GetTypeInfo().IsClass || type.GetImplicitConversions().Length == 0)
@@ -41,6 +44,8 @@ namespace AngleSharp.Js.Cache
         /// <summary>
         /// Gets the implicit conversions a type declares to itself, in the order of declaration.
         /// </summary>
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.UnionConversions)]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = DomReflection.UnionConversions)]
         public static MethodInfo[] GetImplicitConversions(this Type type) => _implicitConversions.GetOrAdd(type, static target =>
             target.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(m => m.IsSpecialName && m.Name == "op_Implicit" && m.ReturnType == target)
@@ -50,6 +55,8 @@ namespace AngleSharp.Js.Cache
         /// Gets the string script sees for a value of a WebIDL enumeration, or null if the enum
         /// is a set of constants, which stay numbers.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static String GetLiteralName(this Enum value) => _literalNames.GetOrAdd(value, static member =>
         {
             var type = member.GetType();
@@ -65,6 +72,8 @@ namespace AngleSharp.Js.Cache
         /// included. A derived class hides a member of the same name, as a shadowing property
         /// of a constructor would.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static StaticMember[] GetStaticMembers(this Type type) => _staticMembers.GetOrAdd(type, static target =>
         {
             var members = new Dictionary<String, StaticMember>(StringComparer.Ordinal);
@@ -137,6 +146,8 @@ namespace AngleSharp.Js.Cache
         /// type is not exposed as one. The answer depends on the type alone, so the null
         /// is cached as well - most exported types do not get a constructor.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static ConstructorDefinition GetConstructorDefinition(this Type type)
         {
             if (!_constructorDefinitions.TryGetValue(type, out var definition))
@@ -164,6 +175,8 @@ namespace AngleSharp.Js.Cache
         /// Gets what is needed to publish an enum as a standalone DOM literal object,
         /// or null if the enum should not be exposed that way.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static EnumLiteralDefinition GetEnumLiteralDefinition(this Type type)
         {
             if (!_enumLiteralDefinitions.TryGetValue(type, out var definition))
@@ -203,6 +216,8 @@ namespace AngleSharp.Js.Cache
             return definition;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static ISet<String> GetNonEnumTypeNames(Assembly assembly)
         {
             if (!_nonEnumTypeNames.TryGetValue(assembly, out var names))
@@ -234,72 +249,59 @@ namespace AngleSharp.Js.Cache
 
         private static readonly ConcurrentDictionary<Type, Action<EngineInstance, ObjectInstance>> _constructorFunctionActions = new();
 
-        public static Action<EngineInstance, ObjectInstance> GetConstructorFunctionAction(this Type type)
+        /// <summary>
+        /// Gets what publishes the constructor functions of a type, or null if it has none.
+        /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
+        public static Action<EngineInstance, ObjectInstance> GetConstructorFunctionAction(this Type type) => _constructorFunctionActions.GetOrAdd(type, static target =>
         {
-            if (!_constructorFunctionActions.TryGetValue(type, out var action))
+            var constructorFunctions = target.GetTypeInfo().GetMethods()
+                .Select(m => new KeyValuePair<String, MethodInfo>(m.GetCustomAttribute<DomConstructorFunctionAttribute>()?.OfficialName, m))
+                .Where(m => m.Key != null)
+                .ToArray();
+
+            if (constructorFunctions.Length == 0)
             {
-                var constructorFunctions = type.GetTypeInfo().GetMethods().Where(m => m.GetCustomAttributes<DomConstructorFunctionAttribute>().Any());
-
-                if (constructorFunctions.Any())
-                {
-                    action = (engine, obj) =>
-                    {
-                        foreach (var constructorFunction in constructorFunctions)
-                        {
-                            var attribute = constructorFunction.GetCustomAttribute<DomConstructorFunctionAttribute>();
-
-                            var constructorFunctionInstance = new DomConstructorFunctionInstance(engine, constructorFunction, attribute.OfficialName);
-
-                            obj.FastSetProperty(attribute.OfficialName, new PropertyDescriptor(constructorFunctionInstance, false, true, false));
-                        }
-                    };
-                }
-                else
-                {
-                    action = (e, o) => { };
-                }
-
-                _constructorFunctionActions.TryAdd(type, action);
+                return null;
             }
 
-            return action;
-        }
+            return (engine, obj) =>
+            {
+                foreach (var constructorFunction in constructorFunctions)
+                {
+                    var instance = new DomConstructorFunctionInstance(engine, constructorFunction.Value, constructorFunction.Key);
+                    obj.FastSetProperty(constructorFunction.Key, new PropertyDescriptor(instance, false, true, false));
+                }
+            };
+        });
 
         private static readonly ConcurrentDictionary<Type, Action<EngineInstance, ObjectInstance>> _instanceActions = new();
 
-        public static Action<EngineInstance, ObjectInstance> GetInstanceAction(this Type type)
+        /// <summary>
+        /// Gets what publishes the instances of a type (e.g. console), or null if it has none.
+        /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
+        public static Action<EngineInstance, ObjectInstance> GetInstanceAction(this Type type) => _instanceActions.GetOrAdd(type, static target =>
         {
-            if (!_instanceActions.TryGetValue(type, out var action))
+            var names = target.GetTypeInfo().GetCustomAttributes<DomInstanceAttribute>().Select(m => m.Name).ToArray();
+            var info = names.Length > 0 ? target.GetTypeInfo().DeclaredConstructors.FirstOrDefault(m => m.GetParameters().Length == 0) : null;
+
+            if (info == null)
             {
-                var info = type.GetTypeInfo().DeclaredConstructors.FirstOrDefault(m => m.GetParameters().Length == 0);
-
-                if (info != null)
-                {
-                    var attributes = type.GetTypeInfo().GetCustomAttributes<DomInstanceAttribute>();
-                    action = (engine, obj) =>
-                    {
-                        foreach (var attribute in attributes)
-                        {
-                            var instance = info.Invoke(null);
-
-                            if (instance != null)
-                            {
-                                var node = engine.GetDomNode(instance);
-                                obj.FastSetProperty(attribute.Name, new PropertyDescriptor(node, false, true, false));
-                            }
-                        }
-                    };
-                }
-                else
-                {
-                    action = (e, o) => { };
-                }
-
-                _instanceActions.TryAdd(type, action);
+                return null;
             }
 
-            return action;
-        }
+            return (engine, obj) =>
+            {
+                foreach (var name in names)
+                {
+                    var node = engine.GetDomNode(info.Invoke(null));
+                    obj.FastSetProperty(name, new PropertyDescriptor(node, false, true, false));
+                }
+            };
+        });
     }
 
     sealed class EnumLiteralDefinition

@@ -31,11 +31,25 @@ namespace AngleSharp
 
         /// <summary>
         /// Includes the thread-based JS event loop in the given context.
+        /// A frame shares the loop of its page, any other window has its own.
         /// </summary>
         /// <param name="configuration">The configuration to use.</param>
         /// <returns>The new configuration.</returns>
         public static IConfiguration WithEventLoop(this IConfiguration configuration) =>
-            configuration.WithEventLoop(context => new JsEventLoop(context));
+            configuration.WithEventLoop(CreateEventLoop);
+
+        private static IEventLoop CreateEventLoop(IBrowsingContext context)
+        {
+            // a window opened by another one has a parent, too, but only a frame finds it as such
+            var parent = context.FindChildFor("_parent");
+
+            if (parent != null && !Object.ReferenceEquals(parent, context) && parent.GetService<IEventLoop>() is IEventLoop loop)
+            {
+                return new FrameEventLoop(loop, context);
+            }
+
+            return new JsEventLoop(context);
+        }
 
         /// <summary>
         /// Includes some event loop in the given context.

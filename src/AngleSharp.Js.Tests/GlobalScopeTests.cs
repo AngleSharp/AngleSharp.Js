@@ -27,6 +27,24 @@ namespace AngleSharp.Js.Tests
         }
 
         [Test]
+        public async Task EventHandlerAssignedAsAGlobalIsTheOneOfTheWindow()
+        {
+            var context = BrowsingContext.New(Configuration.Default.WithJs());
+            var document = await context.OpenAsync(m => m.Content("<!doctype html>"));
+
+            Assert.AreEqual("function,true,1", document.ExecuteScript(@"
+                var hits = 0;
+                onclick = function () { hits++; };
+                window.dispatchEvent(new Event('click'));
+                [typeof onclick, window.onclick === onclick, hits].join();"));
+            Assert.AreEqual("null,0", document.ExecuteScript(@"
+                onclick = null;
+                hits = 0;
+                window.dispatchEvent(new Event('click'));
+                [String(window.onclick), hits].join();"));
+        }
+
+        [Test]
         public async Task WindowMembersStayAvailableWithoutOwnGlobals()
         {
             var context = BrowsingContext.New(Configuration.Default.WithJs());

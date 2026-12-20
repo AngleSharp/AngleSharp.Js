@@ -251,6 +251,12 @@ namespace AngleSharp.Scripting
             if (!_contexts.TryGetValue(objectContext, out var instance))
             {
                 var surface = _surface?.Value;
+
+                if (surface == null && !DomReflection.IsSupported)
+                {
+                    throw DomReflection.NotSupported();
+                }
+
                 var libs = surface != null ? Array.Empty<Assembly>() : GetAssemblies(document.Context).ToArray();
                 instance = new EngineInstance(objectContext, _external, libs, _options, surface);
                 _contexts.Add(objectContext, instance);

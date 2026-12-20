@@ -62,8 +62,8 @@ registered in the browsing context** (every `AngleSharp*` assembly behind a regi
 service), so adding `WithCss()` or `WithIo()` widens the JS DOM surface.
 
 `EngineInstance` owns the Jint `Engine` and the per-engine caches. On construction it wraps
-the window, walks each library's exported types to publish constructors, constructor
-functions and instances, then copies the window's own properties onto the Jint global and
+the window, publishes the constructors, constructor functions and instances of each library
+(found once per set of libraries, see `PublicationCache`), then copies the window's own properties onto the Jint global and
 points the global's prototype at the window prototype. `RunScript` locks on the engine.
 
 ### The proxy objects (`src/AngleSharp.Js/Proxies`)
@@ -99,7 +99,10 @@ deliberately excluded from folding.
 Split by what the cached value depends on:
 
 - Process-wide statics — `CreatorCache`, `PrototypeTypeCache`, `MethodCache`, `ScriptCache`
-  (capped at 32 prepared scripts) — hold values determined by a type, method or source alone.
+  (least recently used ones go once the sources exceed 2M characters) — hold values determined by a
+  type, method or source alone.
+- Process-wide per `LibrarySet` — `DomShapeCache`, `PublicationCache` (what the window exposes) and
+  the canonical types of `PrototypeCache` — hold what also depends on the libraries of a context.
 - Per-engine — `PrototypeCache`, `ReferenceCache` — hold anything that is a `JsValue` or
   otherwise bound to one engine, plus anything depending on the engine's library set.
 
@@ -189,6 +192,26 @@ available unconditionally — they would need a `System.Memory` package referenc
 There is no benchmark project in the repository. Measure a claimed improvement with a
 profiler on a realistic page (the jQuery and React fixtures are good workloads) rather than
 asserting it, and say in the PR what moved.
+
+## Trimming and AoT
+
+The library is `IsAotCompatible`, so a trim or AoT analyzer warning breaks the build of the
+.NETCoreApp targets. The reflected DOM can't be made trim-safe; the registered one is what a
+trimmed application uses, and the two are kept apart for the analyzers:
+
+- Code only the reflected DOM runs carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`
+  with `DomReflection.Message` (whole classes where all of a class is, e.g. `DomShapeBuilder`).
+- Where shared code reaches it, it is guarded by `DomReflection.IsSupported`, a feature switch
+  the analyzers know as a guard: `if (!DomReflection.IsSupported) { throw DomReflection.NotSupported(); }`
+  at the start of a method only the reflected DOM calls (e.g. one invoking a `MethodInfo`), or
+  `_surface != null ? ... : DomReflection.IsSupported ? ... : throw ...` at a branch. Guards do
+  not reach into lambdas: a lambda needs its own.
+- What the registered DOM runs and still reflects (conversions of arguments, delegates, unions)
+  has `[UnconditionalSuppressMessage]` with a justification from `DomReflection` that says why
+  it holds, or that it is best effort; `[DynamicDependency]` keeps members named by string.
+- `build/AngleSharp.Js.targets` turns the switch off on publishing a trimmed or AoT application.
+- The end-to-end check is a small console app with `PublishAot` (or `PublishTrimmed`) using
+  `WithJs(registration)` and running scripts; `CppCompilerAndLinker=gcc` works without clang.
 
 ## Code conventions
 

@@ -8,6 +8,7 @@ namespace AngleSharp.Js.Dom
     using AngleSharp.Js;
     using AngleSharp.Text;
     using AngleSharp.Scripting;
+    using Jint.Native;
     using System;
     using System.Collections.Generic;
     using System.IO;
@@ -22,7 +23,6 @@ namespace AngleSharp.Js.Dom
         #region Fields
 
         private const String MessageEventName = "message";
-        private const String WorkerIncomingMessageName = "__anglesharpIncomingMessage";
 
         private readonly IWindow _window;
         private readonly IBrowsingContext _workerContext;
@@ -178,7 +178,15 @@ namespace AngleSharp.Js.Dom
         /// Posts a message to the running worker script.
         /// </summary>
         [DomName("postMessage")]
-        public void PostMessage(Object message, Object transfer = null)
+        public void PostMessage(JsValue message, Object transfer = null) => Post(message, transfer);
+
+        /// <summary>
+        /// Posts a message to the running worker script, for .NET: the message is a value of
+        /// script or what a structured clone takes (e.g. a string or bytes).
+        /// </summary>
+        public void PostMessage(Object message, Object transfer = null) => Post(message, transfer);
+
+        private void Post(Object message, Object transfer)
         {
             if (_terminated)
             {
@@ -270,53 +278,32 @@ namespace AngleSharp.Js.Dom
             }
         }
 
+        //  A message event of the global of the worker, as for a window: onmessage (also when
+        //  assigned as a global) and the listeners of message get it, or messageerror for what
+        //  can't be deserialized.
         private void DeliverToWorker(SerializedMessage message)
         {
-            message.SetDocument(_workerDocument);
-            var instance = _scripting.GetOrCreateInstance(_workerDocument);
-            var engine = instance.Jint;
-            Object data;
-
-            try
-            {
-                data = message.Data.ToJsValue(instance);
-            }
-            catch (Exception)
-            {
-                Enqueue(_workerLoop, TaskPriority.Normal, () => _scripting.EvaluateScript(
-                    _workerDocument,
-                    "if (self && typeof self.onmessageerror === 'function') self.onmessageerror({ type: 'messageerror' });",
-                    MimeTypeNames.DefaultJavaScript,
-                    _workerDocument.Url));
-                return;
-            }
-
-            engine.SetValue(WorkerIncomingMessageName, data);
-            engine.SetValue(WorkerIncomingPortsName, message.Ports.ToJsValue(instance));
-            _scripting.EvaluateScript(_workerDocument, WorkerDispatchScript, MimeTypeNames.DefaultJavaScript, _workerDocument.Url);
+            var global = _workerDocument.DefaultView;
+            WindowExtensions.DeliverMessage(_workerDocument, message, String.Empty, null, ev => global.Dispatch(ev));
         }
 
         private String FetchWorkerScript(Url source) => FetchScript(_window.Document, source);
 
         /// <summary>
         /// Creates the context of a worker, running scripts on its own loop and loading
-        /// with the loaders of the context creating it.
+        /// with the loaders of the context creating it. It has the services of that context,
+        /// e.g. its console, requesters or the runtime of WebAssembly, which reflection also
+        /// takes the DOM of the libraries from; a service given by a creator is created anew
+        /// for the worker, as a browsing context does for its own.
         /// </summary>
         internal static IBrowsingContext CreateContext(IBrowsingContext parentContext, JsScriptingService scripting, IEventLoop loop)
         {
-            var workerConfig = Configuration.Default
+            var workerConfig = new Configuration(parentContext.OriginalServices)
+                .Without<JsScriptingService>()
                 .With(scripting)
                 .WithOnly(loop)
-                .With<IResourceLoader>(_ => parentContext.GetService<IResourceLoader>())
-                .With<IDocumentLoader>(_ => parentContext.GetService<IDocumentLoader>());
-
-            foreach (var service in parentContext.OriginalServices)
-            {
-                if (service is EngineCreator || service is Func<IBrowsingContext, EngineCreator>)
-                {
-                    workerConfig = workerConfig.With(service);
-                }
-            }
+                .WithOnly<IResourceLoader>(_ => parentContext.GetService<IResourceLoader>())
+                .WithOnly<IDocumentLoader>(_ => parentContext.GetService<IDocumentLoader>());
 
             return BrowsingContext.New(workerConfig);
         }
@@ -400,14 +387,6 @@ if (typeof self === 'undefined') {
     this.self = this;
 }
 })();";
-
-        private const String WorkerIncomingPortsName = "__anglesharpIncomingPorts";
-
-        private const String WorkerDispatchScript = @"(function () {
-if (self && typeof self.onmessage === 'function') {
-    self.onmessage({ data: __anglesharpIncomingMessage, ports: __anglesharpIncomingPorts });
-}
-    })();";
 
         #endregion
 

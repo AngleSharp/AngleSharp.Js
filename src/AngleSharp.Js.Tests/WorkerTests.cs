@@ -37,7 +37,10 @@ namespace AngleSharp.Js.Tests
             }
         }
 
-        private static async Task<AngleSharp.Dom.IDocument> OpenWithSourcesAsync(params (String Address, String Source)[] sources)
+        private static Task<AngleSharp.Dom.IDocument> OpenWithSourcesAsync(params (String Address, String Source)[] sources) =>
+            OpenWithSourcesAsync(config => config, sources);
+
+        private static async Task<AngleSharp.Dom.IDocument> OpenWithSourcesAsync(Func<IConfiguration, IConfiguration> configure, params (String Address, String Source)[] sources)
         {
             var map = new System.Collections.Generic.Dictionary<String, String>();
 
@@ -46,11 +49,11 @@ namespace AngleSharp.Js.Tests
                 map[address] = source;
             }
 
-            var config = Configuration.Default
+            var config = configure(Configuration.Default
                 .WithJs()
                 .WithEventLoop()
                 .With(new SourcesRequester(map))
-                .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true });
+                .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true }));
             return await BrowsingContext.New(config).OpenAsync(m => m.Address("https://example.com/").Content("<!doctype html>"));
         }
 
@@ -429,6 +432,75 @@ namespace AngleSharp.Js.Tests
             }
 
             Assert.AreEqual("boot", result);
+        }
+
+        [Test]
+        public async Task WorkerCallsAnOnmessageAssignedAsAGlobal()
+        {
+            var document = await OpenWithSourcesAsync(("https://example.com/worker.js", "onmessage = function (e) { postMessage(e.data + '!'); };"));
+            document.ExecuteScript("var w = new Worker('https://example.com/worker.js'); w.onmessage = function (e) { document.title = e.data; }; w.postMessage('hi');");
+
+            Assert.IsTrue(await WaitFor(() => document.Title == "hi!"), document.Title);
+        }
+
+        [Test]
+        public async Task WorkerGetsMessagesThroughItsEventListeners()
+        {
+            var document = await OpenWithSourcesAsync(("https://example.com/worker.js", "addEventListener('message', function (e) { postMessage(e.data + '?' + (e instanceof MessageEvent)); });"));
+            document.ExecuteScript("var w = new Worker('https://example.com/worker.js'); w.onmessage = function (e) { document.title = e.data; }; w.postMessage('hi');");
+
+            Assert.IsTrue(await WaitFor(() => document.Title == "hi?true"), document.Title);
+        }
+
+        [Test]
+        public async Task WorkerGetsTypedArraysAndViewsAsWhatTheyAre()
+        {
+            var document = await OpenWithSourcesAsync(("https://example.com/worker.js", @"
+                onmessage = function (e) {
+                    var d = e.data;
+                    postMessage([
+                        Object.prototype.toString.call(d.bytes) + ':' + d.bytes.join(),
+                        Object.prototype.toString.call(d.shorts) + ':' + d.shorts.byteOffset + ':' + d.shorts.length + ':' + d.shorts.buffer.byteLength + ':' + d.shorts.join(),
+                        Object.prototype.toString.call(d.view) + ':' + d.view.byteOffset + ':' + d.view.byteLength + ':' + d.view.getUint8(0),
+                        Object.prototype.toString.call(d.buffer) + ':' + d.buffer.byteLength,
+                        Object.prototype.toString.call(d.big) + ':' + d.big[0],
+                        typeof d.n + ':' + d.n,
+                    ].join('|'));
+                };"));
+            document.ExecuteScript(@"
+                var w = new Worker('https://example.com/worker.js');
+                w.onmessage = function (e) { document.title = e.data; };
+                var shorts = new Int16Array(new ArrayBuffer(16), 4, 3);
+                shorts.set([1, -2, 3]);
+                var view = new DataView(new ArrayBuffer(8), 2, 4);
+                view.setUint8(0, 7);
+                w.postMessage({ bytes: new Uint8Array([1, 2, 3]), shorts: shorts, view: view, buffer: new ArrayBuffer(5), big: new BigInt64Array([-5n]), n: 12n });");
+
+            Assert.IsTrue(await WaitFor(() => document.Title.Length > 0), document.Title);
+            Assert.AreEqual("[object Uint8Array]:1,2,3|[object Int16Array]:4:3:16:1,-2,3|[object DataView]:2:4:7|[object ArrayBuffer]:5|[object BigInt64Array]:-5|bigint:12", document.Title);
+        }
+
+        [Test]
+        public async Task PageGetsTypedArraysOfItsWorkerAsWhatTheyAre()
+        {
+            var document = await OpenWithSourcesAsync(("https://example.com/worker.js", "postMessage(new Float64Array([1.5, 2.5]));"));
+            document.ExecuteScript("var w = new Worker('https://example.com/worker.js'); w.onmessage = function (e) { document.title = (e.data instanceof Float64Array) + ':' + e.data.join(); };");
+
+            Assert.IsTrue(await WaitFor(() => document.Title.Length > 0), document.Title);
+            Assert.AreEqual("true:1.5,2.5", document.Title);
+        }
+
+        [Test]
+        public async Task WorkerHasTheServicesOfItsPage()
+        {
+            var console = new ConsoleLogger();
+            var document = await OpenWithSourcesAsync(config => config.WithConsoleLogger(_ => console), ("https://example.com/worker.js", "console.log('from the worker');"));
+            var worker = new AngleSharp.Js.Dom.Worker(document.DefaultView, "https://example.com/worker.js");
+
+            Assert.IsTrue(await WaitFor(() => worker.IsInitialized || worker.StartupError != null));
+            Assert.IsNull(worker.StartupError, worker.StartupError?.ToString());
+            Assert.IsTrue(await WaitFor(() => console.Content.ToString().Contains("from the worker")), console.Content.ToString());
+            worker.Terminate();
         }
 
         private static async Task WaitForResultAsync(AngleSharp.Dom.IDocument document, String expected)

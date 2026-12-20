@@ -9,6 +9,7 @@ namespace AngleSharp.Js.Dom
     using AngleSharp.Js.Attributes;
     using AngleSharp.Scripting;
     using Jint;
+    using Jint.Native;
     using System;
     using System.Runtime.CompilerServices;
 
@@ -34,7 +35,17 @@ namespace AngleSharp.Js.Dom
         /// Posts a message to the window (HTML 9.4.3), from the document of the script calling.
         /// </summary>
         [DomName("postMessage")]
-        public static void PostMessage(this IWindow window, Object message, Object targetOrigin = null, Object transfer = null)
+        public static void PostMessage(this IWindow window, JsValue message, Object targetOrigin = null, Object transfer = null) =>
+            PostMessageCore(window, message, targetOrigin, transfer);
+
+        /// <summary>
+        /// Posts a message to the window (HTML 9.4.3), from the document of the script calling,
+        /// for .NET: the message is a value of script or what <see cref="StructuredClone"/> takes.
+        /// </summary>
+        public static void PostMessage(this IWindow window, Object message, Object targetOrigin = null, Object transfer = null) =>
+            PostMessageCore(window, message, targetOrigin, transfer);
+
+        private static void PostMessageCore(IWindow window, Object message, Object targetOrigin, Object transfer)
         {
             if (WorkerOwners.TryGetValue(window, out var owner))
             {
@@ -164,6 +175,16 @@ namespace AngleSharp.Js.Dom
         /// <param name="options">The options, of which transfer has no meaning here.</param>
         /// <returns>The copy.</returns>
         [DomName("structuredClone")]
+        public static Object StructuredCloneOf(this IWindow window, JsValue value, Object options = null) =>
+            StructuredClone.Clone(value);
+
+        /// <summary>
+        /// Gets a copy of a value that shares nothing with it (HTML 2.7), for .NET.
+        /// </summary>
+        /// <param name="window">The window.</param>
+        /// <param name="value">The value to copy.</param>
+        /// <param name="options">The options, of which transfer has no meaning here.</param>
+        /// <returns>The copy.</returns>
         public static Object StructuredCloneOf(this IWindow window, Object value = null, Object options = null) =>
             StructuredClone.Clone(value);
 

@@ -191,6 +191,11 @@ namespace AngleSharp.Js.Tests
         [TestCase("var d = structuredClone(new Date(9)); (d instanceof Date) + ',' + d.getTime()", "true,9")]
         [TestCase("try { structuredClone(function () {}); } catch (e) { e.name; }", "DataCloneError")]
         [TestCase("try { structuredClone(document.body); } catch (e) { e.name; }", "DataCloneError")]
+        [TestCase("var a = new Uint8Array([1, 2, 3]); var c = structuredClone(a); c[0] = 9; Object.prototype.toString.call(c) + ',' + c.join() + ',' + a[0]", "[object Uint8Array],9,2,3,1")]
+        [TestCase("var c = structuredClone(new Int16Array(new ArrayBuffer(8), 2, 2)); c.byteOffset + ',' + c.length + ',' + c.buffer.byteLength", "2,2,8")]
+        [TestCase("var c = structuredClone({ v: new DataView(new ArrayBuffer(4), 1) }).v; Object.prototype.toString.call(c) + ',' + c.byteOffset + ',' + c.byteLength", "[object DataView],1,3")]
+        [TestCase("Object.prototype.toString.call(structuredClone(new ArrayBuffer(2)))", "[object ArrayBuffer]")]
+        [TestCase("var c = structuredClone([5n]); typeof c[0] + ',' + c[0]", "bigint,5")]
         [TestCase("String(typeof window.isSecureContext)", "boolean")]
         [TestCase("document.body.innerHTML = '<iframe></iframe>'; String(window.length)", "1")]
         [TestCase("document.body.className = 'a b'; var r = []; document.body.classList.forEach(function (t) { r.push(t); }); r.join()", "a,b")]
@@ -230,6 +235,30 @@ namespace AngleSharp.Js.Tests
         {
             var script = @"var p = new ProbeIterable(); p.entries = function () { return [['x', 'y']]; }; [...p][0].join()";
             Assert.AreEqual("x,y", await Eval(script));
+        }
+
+        [TestCase("NodeList.prototype.hasOwnProperty('forEach')", "True")]
+        [TestCase("document.querySelectorAll('*').hasOwnProperty('forEach')", "False")]
+        [TestCase("document.querySelectorAll('*').hasOwnProperty(Symbol.iterator)", "False")]
+        [TestCase("document.querySelectorAll('*').forEach === Array.prototype.forEach", "True")]
+        [TestCase("Symbol.iterator in document.createElement('form').elements", "True")]
+        [TestCase("(function () { var r = []; for (var k in document.documentElement.classList) { r.push(k); } return r.indexOf('forEach'); })()", "-1")]
+        public async Task IterationIsAMemberOfThePrototype(String expression, String expected)
+        {
+            var result = await expression.EvalScriptAsync();
+            Assert.AreEqual(expected.ToLowerInvariant(), result.ToLowerInvariant());
+        }
+
+        [Test]
+        public async Task AReplacedIterationMethodStaysForNewCollections()
+        {
+            var result = await @"(function () {
+                NodeList.prototype.forEach = function () { return 'before'; };
+                var first = document.querySelectorAll('*').forEach();
+                NodeList.prototype.forEach = function () { return 'after'; };
+                return first + ',' + document.querySelectorAll('html').forEach();
+            })()".EvalScriptAsync();
+            Assert.AreEqual("before,after", result);
         }
     }
 }

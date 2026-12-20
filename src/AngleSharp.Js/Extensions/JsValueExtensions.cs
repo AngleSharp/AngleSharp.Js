@@ -12,6 +12,7 @@ namespace AngleSharp.Js
     using Jint.Runtime.Interop;
     using System.Linq;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections;
     using System.Collections.Generic;
     using System.Globalization;
@@ -21,7 +22,7 @@ namespace AngleSharp.Js
     static class JsValueExtensions
     {
         //  The one kind of buffer Jint has no public type for.
-        private static readonly Type DataViewType = typeof(Engine).GetTypeInfo().Assembly.GetType("Jint.Native.JsDataView");
+        private static readonly Type DataViewType = Type.GetType("Jint.Native.JsDataView, Jint");
 
         /// <summary>
         /// Checks for a WebIDL BufferSource, i.e. an ArrayBuffer or a view on one.
@@ -32,6 +33,7 @@ namespace AngleSharp.Js
         /// <summary>
         /// Gets the element type if the type stands for a WebIDL sequence, otherwise null.
         /// </summary>
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.ConversionOfDeclaredTypes)]
         public static Type GetSequenceElementType(this Type type)
         {
             if (type.IsArray)
@@ -67,6 +69,7 @@ namespace AngleSharp.Js
             return bytes;
         }
 
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.ConversionOfDeclaredTypes)]
         private static Boolean TryCreateSequence(ObjectInstance source, Type targetType, EngineInstance engine, out Object result)
         {
             var elementType = targetType.GetSequenceElementType();
@@ -222,6 +225,7 @@ namespace AngleSharp.Js
         /// A WebIDL record (e.g. the headers of fetch) is given as a plain object, whose own
         /// enumerable properties become the entries.
         /// </summary>
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.ConversionOfDeclaredTypes)]
         private static Boolean TryCreateRecord(ObjectInstance source, Type targetType, EngineInstance engine, out Object result)
         {
             var valueType = GetRecordValueType(targetType);
@@ -248,6 +252,7 @@ namespace AngleSharp.Js
         }
 
         //  Dictionary<String, T> and the interfaces it implements with String keys.
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.ConversionOfDeclaredTypes)]
         private static Type GetRecordValueType(Type targetType)
         {
             var typeInfo = targetType.GetTypeInfo();
@@ -265,6 +270,8 @@ namespace AngleSharp.Js
             return null;
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = DomReflection.ConversionOfDeclaredTypes)]
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.ConversionOfDeclaredTypes)]
         private static Boolean TryCreateDictionary(ObjectInstance source, Type targetType, EngineInstance engine, out Object result)
         {
             var typeInfo = targetType.GetTypeInfo();
@@ -325,8 +332,15 @@ namespace AngleSharp.Js
             return val.ToObject();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "The fields of an enum are kept with it: its names are what it is made of.")]
         public static Object As(this JsValue value, Type targetType, EngineInstance engine)
         {
+            //  WebIDL any, as it is (e.g. the message of postMessage, which keeps a Uint8Array one)
+            if (targetType == typeof(JsValue))
+            {
+                return value;
+            }
+
             //  A promise (or any value) given for a task, e.g. the fetch() a library awaits.
             if (targetType == typeof(Task) || (targetType.GetTypeInfo().IsGenericType && targetType.GetGenericTypeDefinition() == typeof(Task<>)))
             {

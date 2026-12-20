@@ -3,6 +3,7 @@ namespace AngleSharp.Js
     using AngleSharp.Attributes;
     using AngleSharp.Text;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Generic;
     using System.Linq;
     using System.Linq.Expressions;
@@ -15,11 +16,14 @@ namespace AngleSharp.Js
 
         public static Assembly GetAssembly(this Type type) => type.GetTypeInfo().Assembly;
 
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "The default of a value type is all zeros: it has no constructor that trimming could remove.")]
         public static Object GetDefaultValue(this Type type) =>
             type.GetTypeInfo().IsValueType ? Activator.CreateInstance(type) : null;
 
         //  A namespace (e.g. CSS) is exposed to the window as an object of its own, so what it
         //  takes the window for (CSS.supports) is none of the window's members.
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IEnumerable<Type> GetExtensionTypes(this IEnumerable<Assembly> libs, String name) => libs
             .SelectMany(m => m.ExportedTypes)
             .Where(m => !m.IsDomNamespace() && m.GetTypeInfo().GetCustomAttributes<DomExposedAttribute>().Any(n => n.Target.Is(name)))
@@ -50,12 +54,16 @@ namespace AngleSharp.Js
                     .Select(m => m.Target)
                     .FirstOrDefault(namespaces.Contains);
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static ICollection<String> GetDomNamespaces(this IEnumerable<Assembly> libs) => new HashSet<String>(libs
             .SelectMany(m => m.ExportedTypes)
             .Where(IsDomNamespace)
             .SelectMany(m => m.GetTypeInfo().GetCustomAttributes<DomNameAttribute>())
             .Select(m => m.OfficialName), StringComparer.Ordinal);
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static Type GetGenericInterface(this Type type, Type definition)
         {
             foreach (var candidate in type.GetTypeInfo().ImplementedInterfaces)
@@ -69,6 +77,8 @@ namespace AngleSharp.Js
             return null;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IEnumerable<Type> GetTypeTree(this Type root)
         {
             var type = root;
@@ -110,6 +120,7 @@ namespace AngleSharp.Js
             return currentType.GetOfficialNames(baseType).FirstOrDefault();
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.InterfacesOfDomTypes)]
         public static String[] GetOfficialNames(this Type currentType, Type baseType)
         {
             var ti = currentType.GetTypeInfo();
@@ -150,6 +161,8 @@ namespace AngleSharp.Js
             return Array.Empty<String>();
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static String GetOfficialName(this Enum value)
         {
             var enumType = value.GetType();
@@ -162,6 +175,8 @@ namespace AngleSharp.Js
             return officialNameAttribute?.OfficialName;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static PropertyInfo GetInheritedProperty(this Type type, String propertyName, BindingFlags bindingAttr = BindingFlags.Public | BindingFlags.Instance)
         {
             if (type.GetTypeInfo().IsInterface)
@@ -176,6 +191,8 @@ namespace AngleSharp.Js
             return type.GetProperty(propertyName, bindingAttr);
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IEnumerable<PropertyInfo> GetInheritedProperties(this Type type, BindingFlags bindingAttr = BindingFlags.Public | BindingFlags.Instance)
         {
             if (type.GetTypeInfo().IsInterface)

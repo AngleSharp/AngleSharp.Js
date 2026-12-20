@@ -4,6 +4,7 @@ namespace AngleSharp.Js.Tests
     using AngleSharp.Dom;
     using AngleSharp.Dom.Events;
     using AngleSharp.Html.Dom;
+    using AngleSharp.Js.Cache;
     using AngleSharp.Scripting;
     using NUnit.Framework;
     using System;
@@ -22,6 +23,34 @@ namespace AngleSharp.Js.Tests
         }
 
         public sealed class ProbeDerived : ProbeBase
+        {
+        }
+
+        public interface ILater : IEventTarget
+        {
+        }
+
+        public sealed class Sub : EventTarget, ILater
+        {
+        }
+
+        public sealed class PlainTarget : EventTarget
+        {
+        }
+
+        public interface IRoot
+        {
+        }
+
+        public interface IFirst : IRoot
+        {
+        }
+
+        public interface ISecond
+        {
+        }
+
+        public sealed class Both : IFirst, ISecond
         {
         }
 
@@ -430,6 +459,63 @@ namespace AngleSharp.Js.Tests
             var (service, document) = await OpenAsync(registration, "");
             Assert.AreEqual("function|42|false|true", Eval(service, document,
                 "[typeof Location, thing.value, thing instanceof Location, location instanceof Location].join('|')"));
+        }
+
+        private static Type Canonicalize<T>(params DomRegistration[] registrations) =>
+            JsDomSurface.Create(DomRegistrations.Combine(registrations)).Canonicalize(typeof(T));
+
+        [Test]
+        public void ObjectGetsItsMostDerivedTypeInAnyOrderOfRegistration()
+        {
+            DomRegistration target = registry => registry.Type<IEventTarget>("EventTarget");
+            DomRegistration targetClass = registry => registry.Type<EventTarget>("EventTarget").Constructor(_ => new EventTarget());
+            DomRegistration later = registry => registry.Type<ILater>("Later").Inherits<IEventTarget>();
+
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(target, targetClass, later));
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(target, later, targetClass));
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(targetClass, target, later));
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(targetClass, later, target));
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(later, target, targetClass));
+            Assert.AreEqual(typeof(ILater), Canonicalize<Sub>(later, targetClass, target));
+        }
+
+        [Test]
+        public void ObjectOfNoMoreDerivedTypeKeepsTheRegisteredClass()
+        {
+            DomRegistration target = registry => registry.Type<IEventTarget>("EventTarget");
+            DomRegistration targetClass = registry => registry.Type<EventTarget>("EventTarget");
+
+            Assert.AreEqual(typeof(EventTarget), Canonicalize<PlainTarget>(target, targetClass));
+            Assert.AreEqual(typeof(EventTarget), Canonicalize<PlainTarget>(targetClass, target));
+        }
+
+        [Test]
+        public void UnrelatedTypesAreDecidedByTheLongerChainThenByTheLastRegistered()
+        {
+            DomRegistration first = registry => registry.Type<IFirst>("First");
+            DomRegistration second = registry => registry.Type<ISecond>("Second");
+            DomRegistration chained = registry =>
+            {
+                registry.Type<IRoot>("Root");
+                registry.Type<IFirst>("First").Inherits<IRoot>();
+            };
+
+            Assert.AreEqual(typeof(ISecond), Canonicalize<Both>(first, second));
+            Assert.AreEqual(typeof(IFirst), Canonicalize<Both>(second, first));
+            Assert.AreEqual(typeof(IFirst), Canonicalize<Both>(chained, second));
+            Assert.AreEqual(typeof(IFirst), Canonicalize<Both>(second, chained));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task MediaQueryListHasItsOwnMembers(Boolean registered)
+        {
+            //  the reflected and the registered DOM have to agree on it
+            var config = registered ? Configuration.Default.WithJs(AngleSharp.Css.CssDom.Register) : Configuration.Default.WithJs();
+            var context = BrowsingContext.New(config.WithCss().WithRenderDevice());
+            var document = await context.OpenAsync(m => m.Content(""));
+            Assert.AreEqual("[object MediaQueryList]|true|all|true|true|true|function", Eval(context.GetService<JsScriptingService>(), document,
+                "var m = matchMedia('all'); [Object.prototype.toString.call(m), m.matches, m.media, m instanceof MediaQueryList, m instanceof EventTarget, Object.getPrototypeOf(m) === MediaQueryList.prototype, typeof m.addEventListener].join('|')"));
         }
 
         [Test]

@@ -46,10 +46,14 @@ namespace AngleSharp.Js
             {
                 _registered.AddStaticMembers(engine, this);
             }
-            else
+            else if (DomReflection.IsSupported)
             {
                 AddStaticMembers(definition.Type.GetStaticMembers());
                 AddConstants(engine.Libs.GetConstants(definition.Name));
+            }
+            else
+            {
+                throw DomReflection.NotSupported();
             }
         }
 
@@ -153,6 +157,11 @@ namespace AngleSharp.Js
             if (_type.IsAssignableFrom(type))
             {
                 return true;
+            }
+
+            if (!DomReflection.IsSupported)
+            {
+                throw DomReflection.NotSupported();
             }
 
             //  IHtmlCollection<T> is exposed as HTMLCollection, so an instance of any of its
