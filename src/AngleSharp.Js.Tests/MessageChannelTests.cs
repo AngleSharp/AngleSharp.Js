@@ -32,6 +32,30 @@ namespace AngleSharp.Js.Tests
         }
 
         [Test]
+        public async Task TypedArrayIsDeliveredAsOne()
+        {
+            var document = await OpenAsync(@"
+                var channel = new MessageChannel();
+                channel.port1.onmessage = function (event) {
+                    document.title = Object.prototype.toString.call(event.data) + ':' + event.data.join();
+                };
+                channel.port2.postMessage(new Uint16Array([7, 8]));
+            ");
+
+            Assert.IsTrue(await WaitFor(() => document.Title == "[object Uint16Array]:7,8").ConfigureAwait(false), document.Title);
+        }
+
+        [Test]
+        public void ValueForAHostKeepsTheBytesOfAView()
+        {
+            //  the contract of IScriptValueCloner (e.g. for the keys of IndexedDB): bytes, not views
+            var engine = new Jint.Engine();
+            var cloned = new AngleSharp.Js.Dom.ScriptValueCloner().Clone(engine.Evaluate("new Uint8Array([1, 2])"));
+
+            CollectionAssert.AreEqual(new Byte[] { 1, 2 }, cloned as Byte[]);
+        }
+
+        [Test]
         public async Task MessagesAreClonedAndDeliveredAfterMicrotasks()
         {
             var document = await OpenAsync(@"
