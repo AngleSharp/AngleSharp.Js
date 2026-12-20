@@ -1,12 +1,13 @@
 # 1.3.1
 
-Not released yet.
+Released on Sunday, December 20 2026.
 
 - Fixed a worker not having the services of its page (e.g. the DOM of other libraries such as `WebAssembly`, or `fetch`)
 - Fixed an event handler assigned as a global (`onmessage = ...` in a worker, `onload = ...` on a page) not being called
 - Fixed a typed array or `DataView` of a message or `structuredClone` arriving as an `ArrayBuffer`
 - Fixed a BigInt of a message or `structuredClone` not being cloneable
 - Fixed an object of a registered DOM getting a prototype by the order of registration instead of its most derived type
+- Fixed a frame running on an event loop of its own, which could lose what a script of the page wrote to it
 - Fixed the build with the trim and AoT analyzers (`IsAotCompatible`)
 - Added the feature switch `AngleSharp.Js.DomReflection.IsSupported`, which publishing a trimmed or AoT application turns off (MSBuild property `AngleSharpJsDomReflection`), so that a context without a `DomRegistration` fails with a clear error
 
