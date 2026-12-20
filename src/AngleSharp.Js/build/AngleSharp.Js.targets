@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- A trimmed or natively compiled (AoT) application can't find the DOM by reflection: trimming
+       removes the members only scripts use. Publishing one turns the reflection off, which trims it
+       away and makes a context without a DomRegistration fail with a clear error instead of missing
+       members. Set AngleSharpJsDomReflection to true to keep it anyway (e.g. with a descriptor
+       preserving the DOM). -->
+  <PropertyGroup Condition=" '$(AngleSharpJsDomReflection)' == '' And ('$(PublishTrimmed)' == 'true' Or '$(PublishAot)' == 'true') ">
+    <AngleSharpJsDomReflection>false</AngleSharpJsDomReflection>
+  </PropertyGroup>
+
+  <ItemGroup Condition=" '$(AngleSharpJsDomReflection)' != '' ">
+    <RuntimeHostConfigurationOption Include="AngleSharp.Js.DomReflection.IsSupported" Value="$(AngleSharpJsDomReflection)" Trim="true" />
+  </ItemGroup>
+
+</Project>
