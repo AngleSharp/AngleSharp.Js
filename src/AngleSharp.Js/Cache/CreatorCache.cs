@@ -249,76 +249,59 @@ namespace AngleSharp.Js.Cache
 
         private static readonly ConcurrentDictionary<Type, Action<EngineInstance, ObjectInstance>> _constructorFunctionActions = new();
 
+        /// <summary>
+        /// Gets what publishes the constructor functions of a type, or null if it has none.
+        /// </summary>
         [RequiresUnreferencedCode(DomReflection.Message)]
         [RequiresDynamicCode(DomReflection.Message)]
-        public static Action<EngineInstance, ObjectInstance> GetConstructorFunctionAction(this Type type)
+        public static Action<EngineInstance, ObjectInstance> GetConstructorFunctionAction(this Type type) => _constructorFunctionActions.GetOrAdd(type, static target =>
         {
-            if (!_constructorFunctionActions.TryGetValue(type, out var action))
+            var constructorFunctions = target.GetTypeInfo().GetMethods()
+                .Select(m => new KeyValuePair<String, MethodInfo>(m.GetCustomAttribute<DomConstructorFunctionAttribute>()?.OfficialName, m))
+                .Where(m => m.Key != null)
+                .ToArray();
+
+            if (constructorFunctions.Length == 0)
             {
-                var constructorFunctions = type.GetTypeInfo().GetMethods().Where(m => m.GetCustomAttributes<DomConstructorFunctionAttribute>().Any());
-
-                if (constructorFunctions.Any())
-                {
-                    action = (engine, obj) =>
-                    {
-                        foreach (var constructorFunction in constructorFunctions)
-                        {
-                            var attribute = constructorFunction.GetCustomAttribute<DomConstructorFunctionAttribute>();
-
-                            var constructorFunctionInstance = new DomConstructorFunctionInstance(engine, constructorFunction, attribute.OfficialName);
-
-                            obj.FastSetProperty(attribute.OfficialName, new PropertyDescriptor(constructorFunctionInstance, false, true, false));
-                        }
-                    };
-                }
-                else
-                {
-                    action = (e, o) => { };
-                }
-
-                _constructorFunctionActions.TryAdd(type, action);
+                return null;
             }
 
-            return action;
-        }
+            return (engine, obj) =>
+            {
+                foreach (var constructorFunction in constructorFunctions)
+                {
+                    var instance = new DomConstructorFunctionInstance(engine, constructorFunction.Value, constructorFunction.Key);
+                    obj.FastSetProperty(constructorFunction.Key, new PropertyDescriptor(instance, false, true, false));
+                }
+            };
+        });
 
         private static readonly ConcurrentDictionary<Type, Action<EngineInstance, ObjectInstance>> _instanceActions = new();
 
+        /// <summary>
+        /// Gets what publishes the instances of a type (e.g. console), or null if it has none.
+        /// </summary>
         [RequiresUnreferencedCode(DomReflection.Message)]
         [RequiresDynamicCode(DomReflection.Message)]
-        public static Action<EngineInstance, ObjectInstance> GetInstanceAction(this Type type)
+        public static Action<EngineInstance, ObjectInstance> GetInstanceAction(this Type type) => _instanceActions.GetOrAdd(type, static target =>
         {
-            if (!_instanceActions.TryGetValue(type, out var action))
+            var names = target.GetTypeInfo().GetCustomAttributes<DomInstanceAttribute>().Select(m => m.Name).ToArray();
+            var info = names.Length > 0 ? target.GetTypeInfo().DeclaredConstructors.FirstOrDefault(m => m.GetParameters().Length == 0) : null;
+
+            if (info == null)
             {
-                var info = type.GetTypeInfo().DeclaredConstructors.FirstOrDefault(m => m.GetParameters().Length == 0);
-
-                if (info != null)
-                {
-                    var attributes = type.GetTypeInfo().GetCustomAttributes<DomInstanceAttribute>();
-                    action = (engine, obj) =>
-                    {
-                        foreach (var attribute in attributes)
-                        {
-                            var instance = info.Invoke(null);
-
-                            if (instance != null)
-                            {
-                                var node = engine.GetDomNode(instance);
-                                obj.FastSetProperty(attribute.Name, new PropertyDescriptor(node, false, true, false));
-                            }
-                        }
-                    };
-                }
-                else
-                {
-                    action = (e, o) => { };
-                }
-
-                _instanceActions.TryAdd(type, action);
+                return null;
             }
 
-            return action;
-        }
+            return (engine, obj) =>
+            {
+                foreach (var name in names)
+                {
+                    var node = engine.GetDomNode(info.Invoke(null));
+                    obj.FastSetProperty(name, new PropertyDescriptor(node, false, true, false));
+                }
+            };
+        });
     }
 
     sealed class EnumLiteralDefinition

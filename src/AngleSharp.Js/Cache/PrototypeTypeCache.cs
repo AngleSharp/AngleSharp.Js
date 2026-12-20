@@ -208,7 +208,7 @@ namespace AngleSharp.Js.Cache
 
         /// <summary>
         /// Collects the types a DOM name is exposed by, which is what
-        /// <see cref="EngineExtensions.AddConstructors"/> walks - hence exported types only.
+        /// <see cref="EngineExtensions.AddLibraries"/> walks - hence exported types only.
         /// </summary>
         [RequiresUnreferencedCode(DomReflection.Message)]
         [RequiresDynamicCode(DomReflection.Message)]

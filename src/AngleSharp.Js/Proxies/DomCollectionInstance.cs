@@ -4,12 +4,8 @@ namespace AngleSharp.Js
     using Jint;
     using Jint.Native;
     using Jint.Native.Object;
-    using Jint.Native.Symbol;
     using Jint.Runtime.Descriptors;
     using System;
-    using System.Diagnostics.CodeAnalysis;
-    using System.Collections.Generic;
-    using System.Reflection;
 
     /// <summary>
     /// The JS object standing for a DOM collection - a node list, an HTML collection, a token
@@ -43,21 +39,8 @@ namespace AngleSharp.Js
             Prototype = prototype;
             _state = DomPrototypeState.Of(prototype);
 
-            //  A DOM collection is iterable in a browser, and wiring the array iterator is what
-            //  the specifications themselves prescribe for it. Jint recognises that exact
-            //  function and takes its array-like path through TryGetIndex for it.
-            FastSetProperty(GlobalSymbolRegistry.Iterator, new PropertyDescriptor(
-                engine.Jint.Intrinsics.Array.PrototypeObject.Get(GlobalSymbolRegistry.Iterator),
-                true, false, true));
-
-            if (IsIterable(type))
-            {
-                var arrayPrototype = engine.Jint.Intrinsics.Array.PrototypeObject;
-                FastSetProperty("entries", new PropertyDescriptor(arrayPrototype.Get("entries"), true, false, true));
-                FastSetProperty("forEach", new PropertyDescriptor(arrayPrototype.Get("forEach"), true, false, true));
-                FastSetProperty("keys", new PropertyDescriptor(arrayPrototype.Get("keys"), true, false, true));
-                FastSetProperty("values", new PropertyDescriptor(arrayPrototype.Get("values"), true, false, true));
-            }
+            //  A class may share the prototype of one that is no collection itself.
+            _state?.AddIteration(type);
         }
 
         public Object Value => _value;
@@ -133,25 +116,6 @@ namespace AngleSharp.Js
         /// the whole test suite is the proof.
         /// </remarks>
         protected override Boolean HasIndex(UInt32 index) => index < Length;
-
-        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.InterfacesOfDomTypes)]
-        private static Boolean IsIterable(Type type)
-        {
-            if (type.GetTypeInfo().IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            {
-                return true;
-            }
-
-            foreach (var contract in type.GetTypeInfo().ImplementedInterfaces)
-            {
-                if (contract.GetTypeInfo().IsGenericType && contract.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
 
         /// <summary>
         /// Named entries - "document.forms.login", "el.attributes.title" - are the one thing a

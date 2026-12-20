@@ -53,9 +53,13 @@ namespace AngleSharp.Js
 
         private Int32 _scriptDepth;
         private ICollection<String> _namespaces;
-        private readonly ConditionalWeakTable<Delegate, ClrFunction> _functions = new ConditionalWeakTable<Delegate, ClrFunction>();
-        private readonly ConditionalWeakTable<ClrFunction, Delegate> _delegates = new ConditionalWeakTable<ClrFunction, Delegate>();
-        private readonly ConditionalWeakTable<Byte[], JsValue> _buffers = new ConditionalWeakTable<Byte[], JsValue>();
+
+        //  Created on first use: most documents need none of them, and each one has a finalizer.
+        private ConditionalWeakTable<Delegate, ClrFunction> _functions;
+        private ConditionalWeakTable<ClrFunction, Delegate> _delegates;
+        private ConditionalWeakTable<Byte[], JsValue> _buffers;
+        private ConditionalWeakTable<DomException, JsValue> _domExceptions;
+
         private const String ScriptValueKey = "AngleSharp.ScriptValue";
 
         //  Jint's StackGuard.Disabled, which is internal.
@@ -74,7 +78,6 @@ namespace AngleSharp.Js
         private readonly DomNodeInstance _window;
         private readonly IDocument _document;
         private readonly JsImportMap _importMap;
-        private readonly ConditionalWeakTable<DomException, JsValue> _domExceptions = new ConditionalWeakTable<DomException, JsValue>();
         private readonly Stack<CustomElementConstruction> _customElementConstructions = new Stack<CustomElementConstruction>();
         private readonly List<KeyValuePair<JsValue, JsValue>> _unhandledRejections = new List<KeyValuePair<JsValue, JsValue>>();
         private ObservableArrays _observableArrays;
@@ -113,8 +116,8 @@ namespace AngleSharp.Js
             _libs = new LibrarySet(libs);
             _surface = surface;
             _arguments = new JsArgumentReader(this);
-            _prototypes = new PrototypeCache(_engine, _libs, surface);
-            _references = new ReferenceCache();
+            _prototypes = new PrototypeCache(_engine, _libs, CreatePrototype, surface);
+            _references = new ReferenceCache(CreateInstance);
             _sameObjects = new ConditionalWeakTable<Object, SameObjectCache>();
 
             foreach (var assignment in assignments)
@@ -134,12 +137,7 @@ namespace AngleSharp.Js
                     throw DomReflection.NotSupported();
                 }
 
-                foreach (var lib in libs)
-                {
-                    this.AddConstructors(_window, lib);
-                    this.AddConstructorFunctions(_window, lib);
-                    this.AddInstances(_window, lib);
-                }
+                this.AddLibraries(_window, _libs);
             }
 
             _surface?.Publish(this, _window);
@@ -511,12 +509,12 @@ namespace AngleSharp.Js
             return null;
         }
 
-        public ObjectInstance GetDomNode(Object obj) => _references.GetOrCreate(obj, CreateInstance);
+        public ObjectInstance GetDomNode(Object obj) => _references.GetOrCreate(obj);
 
         public ObjectInstance GetDomNode(Object obj, Type type) =>
             obj is IWindow || IsOutOfReach(obj) ? GetDomNode(obj) : CreateInstance(obj, type);
 
-        public ObjectInstance GetDomPrototype(Type type) => _prototypes.GetOrCreate(type, CreatePrototype);
+        public ObjectInstance GetDomPrototype(Type type) => _prototypes.GetOrCreate(type);
 
         public JsValue GetSameObject(Object owner, MethodInfo getter)
         {
@@ -696,12 +694,14 @@ namespace AngleSharp.Js
                 return script.Function;
             }
 
+            _functions ??= new ConditionalWeakTable<Delegate, ClrFunction>();
             return _functions.GetValue(callback, target =>
             {
                 var invoke = ScriptCallback.GetInvoke(target.GetType());
                 var parameters = invoke.GetParameters();
                 var isVariadic = ScriptCallback.IsVariadic(target.GetType());
                 var function = new ClrFunction(_engine, String.Empty, (self, arguments) => InvokeDelegate(target, parameters, isVariadic, arguments), isVariadic ? 0 : parameters.Length, PropertyFlag.Configurable);
+                _delegates ??= new ConditionalWeakTable<ClrFunction, Delegate>();
                 _delegates.Add(function, target);
                 return function;
             });
@@ -715,7 +715,7 @@ namespace AngleSharp.Js
         public Boolean TryGetDelegate(JsValue function, out Delegate callback)
         {
             callback = null;
-            return function is ClrFunction clr && _delegates.TryGetValue(clr, out callback);
+            return _delegates != null && function is ClrFunction clr && _delegates.TryGetValue(clr, out callback);
         }
 
         private JsValue InvokeDelegate(Delegate callback, ParameterInfo[] parameters, Boolean isVariadic, JsValue[] arguments)
@@ -771,6 +771,7 @@ namespace AngleSharp.Js
         {
             if (MemoryMarshal.TryGetArray<Byte>(memory, out var segment) && segment.Offset == 0 && segment.Count == segment.Array.Length)
             {
+                _buffers ??= new ConditionalWeakTable<Byte[], JsValue>();
                 return _buffers.GetValue(segment.Array, array => _engine.Intrinsics.ArrayBuffer.Construct(array));
             }
 
@@ -852,8 +853,11 @@ namespace AngleSharp.Js
         /// <summary>
         /// Gets the DOMException of a script for the exception, which is the same object each time.
         /// </summary>
-        public JsValue GetDomException(DomException exception) =>
-            _domExceptions.GetValue(exception, key => DomExceptions.Create(_engine, GetDomException(), key));
+        public JsValue GetDomException(DomException exception)
+        {
+            _domExceptions ??= new ConditionalWeakTable<DomException, JsValue>();
+            return _domExceptions.GetValue(exception, key => DomExceptions.Create(_engine, GetDomException(), key));
+        }
 
         /// <summary>
         /// Reports an error nobody caught (HTML 8.1.4.7): the window gets to handle it, otherwise the
@@ -1151,7 +1155,7 @@ namespace AngleSharp.Js
         {
             //  A node indexed like a collection (a form, a select) is a node still: only the node's
             //  proxy holds its event handler attributes (form.onsubmit), and it asks the indexers too.
-            var collection = obj is INode ? null : (_surface != null ? _surface.GetCollection(_prototypes.Canonicalize(type)) : DomReflection.IsSupported ? type.GetIndexedCollection() : throw DomReflection.NotSupported());
+            var collection = obj is INode ? null : GetCollection(type);
 
             if (collection != null)
             {
@@ -1160,6 +1164,9 @@ namespace AngleSharp.Js
 
             return new DomNodeInstance(this, obj, type);
         }
+
+        private IndexedCollection GetCollection(Type type) =>
+            _surface != null ? _surface.GetCollection(_prototypes.Canonicalize(type)) : DomReflection.IsSupported ? type.GetIndexedCollection() : throw DomReflection.NotSupported();
 
         /// <summary>
         /// Builds this engine's prototype for a DOM type: an object over the member layout the
@@ -1170,8 +1177,17 @@ namespace AngleSharp.Js
         {
             var shape = _surface != null ? _surface.GetShape(type) : DomReflection.IsSupported ? DomShapeCache.GetOrCreate(type, _libs, _engine) : throw DomReflection.NotSupported();
             var prototype = shape.Shape.Instantiate(_engine, GetParentPrototype(type, shape.BaseType));
-            JsObjectShape.SetHostState(prototype, new DomPrototypeState(this, prototype, shape));
+            var state = new DomPrototypeState(this, prototype, shape);
+            JsObjectShape.SetHostState(prototype, state);
             SetIterator(prototype, shape);
+
+            //  Already here and not only for the first collection, so that a script finds them
+            //  on (or may replace them of) NodeList.prototype before it has got any.
+            if (!typeof(INode).IsAssignableFrom(type) && GetCollection(type) != null)
+            {
+                state.AddIteration(type);
+            }
+
             return prototype;
         }
 

@@ -2,6 +2,11 @@
 
 Released on Sunday, December 20 2026.
 
+- Improved the time and memory to open a document by finding what the libraries expose once per process
+- Improved the memory of collections by having `forEach`, `keys`, etc. on their prototype, as in browsers
+- Improved the time and allocations of calls to the DOM, in particular of overloaded methods and ones giving a node
+- Fixed filling or reading a `DocumentFragment` taking longer with each of its children
+- Fixed scripts never being cached anymore once 32 others were, the least recently used ones now make room
 - Fixed a worker not having the services of its page (e.g. the DOM of other libraries such as `WebAssembly`, or `fetch`)
 - Fixed an event handler assigned as a global (`onmessage = ...` in a worker, `onload = ...` on a page) not being called
 - Fixed a typed array or `DataView` of a message or `structuredClone` arriving as an `ArrayBuffer`

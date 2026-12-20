@@ -236,5 +236,29 @@ namespace AngleSharp.Js.Tests
             var script = @"var p = new ProbeIterable(); p.entries = function () { return [['x', 'y']]; }; [...p][0].join()";
             Assert.AreEqual("x,y", await Eval(script));
         }
+
+        [TestCase("NodeList.prototype.hasOwnProperty('forEach')", "True")]
+        [TestCase("document.querySelectorAll('*').hasOwnProperty('forEach')", "False")]
+        [TestCase("document.querySelectorAll('*').hasOwnProperty(Symbol.iterator)", "False")]
+        [TestCase("document.querySelectorAll('*').forEach === Array.prototype.forEach", "True")]
+        [TestCase("Symbol.iterator in document.createElement('form').elements", "True")]
+        [TestCase("(function () { var r = []; for (var k in document.documentElement.classList) { r.push(k); } return r.indexOf('forEach'); })()", "-1")]
+        public async Task IterationIsAMemberOfThePrototype(String expression, String expected)
+        {
+            var result = await expression.EvalScriptAsync();
+            Assert.AreEqual(expected.ToLowerInvariant(), result.ToLowerInvariant());
+        }
+
+        [Test]
+        public async Task AReplacedIterationMethodStaysForNewCollections()
+        {
+            var result = await @"(function () {
+                NodeList.prototype.forEach = function () { return 'before'; };
+                var first = document.querySelectorAll('*').forEach();
+                NodeList.prototype.forEach = function () { return 'after'; };
+                return first + ',' + document.querySelectorAll('html').forEach();
+            })()".EvalScriptAsync();
+            Assert.AreEqual("before,after", result);
+        }
     }
 }

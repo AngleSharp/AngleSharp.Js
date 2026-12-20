@@ -28,10 +28,34 @@ namespace AngleSharp.Js
         public static List<IHtmlScriptElement> FindUnstarted(Object target, Object[] arguments)
         {
             var found = default(List<IHtmlScriptElement>);
-            Add(target, ref found);
+            AddTarget(target, ref found);
+            AddArguments(arguments, 0, ref found);
+            return found;
+        }
 
-            foreach (var argument in arguments)
+        /// <summary>
+        /// Finds the scripts a call of an extension method may insert, whose target is the first
+        /// of the arguments.
+        /// </summary>
+        public static List<IHtmlScriptElement> FindUnstarted(Object[] arguments)
+        {
+            var found = default(List<IHtmlScriptElement>);
+
+            if (arguments.Length > 0)
             {
+                AddTarget(arguments[0], ref found);
+                AddArguments(arguments, 1, ref found);
+            }
+
+            return found;
+        }
+
+        private static void AddArguments(Object[] arguments, Int32 start, ref List<IHtmlScriptElement> found)
+        {
+            for (var i = start; i < arguments.Length; i++)
+            {
+                var argument = arguments[i];
+
                 if (argument is Array items)
                 {
                     foreach (var item in items)
@@ -44,8 +68,16 @@ namespace AngleSharp.Js
                     Add(argument, ref found);
                 }
             }
+        }
 
-            return found;
+        //  A fragment is emptied by being inserted, i.e. as an argument. Looking through the one
+        //  that is called would make filling or reading it quadratic to the number of its children.
+        private static void AddTarget(Object target, ref List<IHtmlScriptElement> found)
+        {
+            if (target is IHtmlScriptElement)
+            {
+                Add(target, ref found);
+            }
         }
 
         /// <summary>
@@ -56,7 +88,7 @@ namespace AngleSharp.Js
         public static List<IHtmlScriptElement> FindUnstarted(Object target, JsValue[] arguments)
         {
             var found = default(List<IHtmlScriptElement>);
-            Add(target, ref found);
+            AddTarget(target, ref found);
 
             for (var i = 0; i < arguments.Length; i++)
             {

@@ -3,9 +3,14 @@ namespace AngleSharp.Js
     using AngleSharp.Js.Cache;
     using Jint.Native;
     using Jint.Native.Object;
+    using Jint.Native.Symbol;
     using Jint.Runtime.Descriptors;
     using Jint.Runtime.Interop;
     using System;
+    using System.Collections.Concurrent;
+    using System.Collections.Generic;
+    using System.Diagnostics.CodeAnalysis;
+    using System.Reflection;
 
     /// <summary>
     /// What one engine's prototype for a DOM type carries beyond its members: which engine it
@@ -39,6 +44,8 @@ namespace AngleSharp.Js
         private readonly DomIndexers _indexers;
 
         private DomConstructorInstance _constructor;
+        private Boolean _hasIterator;
+        private Boolean _hasIterationMethods;
 
         public DomPrototypeState(EngineInstance instance, ObjectInstance prototype, DomShape shape)
         {
@@ -118,6 +125,58 @@ namespace AngleSharp.Js
             });
 
             return new GetSetPropertyDescriptor(getter, setter, false, false);
+        }
+
+        /// <summary>
+        /// Makes the collections having this prototype iterable, as they are in a browser.
+        /// </summary>
+        /// <remarks>
+        /// Wiring the array iterator is what the specifications themselves prescribe. Jint
+        /// recognises that exact function and takes its array-like path through TryGetIndex for
+        /// it. Every function is written once only, as a script may have replaced it since.
+        /// </remarks>
+        public void AddIteration(Type type)
+        {
+            if (!_hasIterator)
+            {
+                _hasIterator = true;
+                AddArrayFunction(GlobalSymbolRegistry.Iterator);
+            }
+
+            if (!_hasIterationMethods && _iterableTypes.GetOrAdd(type, _isIterable))
+            {
+                _hasIterationMethods = true;
+                AddArrayFunction("entries");
+                AddArrayFunction("forEach");
+                AddArrayFunction("keys");
+                AddArrayFunction("values");
+            }
+        }
+
+        private void AddArrayFunction(JsValue name) =>
+            _prototype.FastSetProperty(name, new PropertyDescriptor(
+                _instance.Jint.Intrinsics.Array.PrototypeObject.Get(name), true, false, true));
+
+        private static readonly ConcurrentDictionary<Type, Boolean> _iterableTypes = new ConcurrentDictionary<Type, Boolean>();
+        private static readonly Func<Type, Boolean> _isIterable = IsIterable;
+
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.InterfacesOfDomTypes)]
+        private static Boolean IsIterable(Type type)
+        {
+            if (type.GetTypeInfo().IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            {
+                return true;
+            }
+
+            foreach (var contract in type.GetTypeInfo().ImplementedInterfaces)
+            {
+                if (contract.GetTypeInfo().IsGenericType && contract.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
