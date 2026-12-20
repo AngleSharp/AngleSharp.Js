@@ -129,6 +129,13 @@ namespace AngleSharp.Js
             var target = Nullable.GetUnderlyingType(type) ?? type;
             var info = target.GetTypeInfo();
 
+            //  WebIDL any takes everything; an object better than Object does, which gets the bytes
+            //  of a buffer source, and a primitive worse than a parameter of its own type
+            if (target == typeof(JsValue))
+            {
+                return value is ObjectInstance ? 2 : 1;
+            }
+
             if (value.IsNumber())
             {
                 return IsNumeric(target) ? 2 : target == typeof(Object) ? 1 : 0;

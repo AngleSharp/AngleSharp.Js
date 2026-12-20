@@ -13,6 +13,7 @@ namespace AngleSharp.Js
     using Jint.Runtime.Descriptors;
     using Jint.Runtime.Interop;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
@@ -70,7 +71,7 @@ namespace AngleSharp.Js
                 else if (obj is Enum literal)
                 {
                     //  a registration is all there is, see DomRegistration
-                    var name = engine.Surface != null ? engine.Surface.GetLiteral(literal) : literal.GetLiteralName();
+                    var name = engine.Surface != null ? engine.Surface.GetLiteral(literal) : DomReflection.IsSupported ? literal.GetLiteralName() : throw DomReflection.NotSupported();
 
                     if (name != null)
                     {
@@ -91,6 +92,11 @@ namespace AngleSharp.Js
                 {
                     //  What WebIDL calls an ArrayBuffer; a copy as the object owning the array keeps it.
                     return engine.Jint.Intrinsics.ArrayBuffer.Construct((Byte[])bytes.Clone());
+                }
+                else if (obj is Dom.ClonedView clonedView)
+                {
+                    //  e.g. a Uint8Array of a message, which arrives as one
+                    return clonedView.ToJsValue(engine);
                 }
                 else if (obj is ArraySegment<Byte> segment)
                 {
@@ -180,6 +186,12 @@ namespace AngleSharp.Js
 
         public static Object[] BuildArgs(this EngineInstance context, MethodBase method, JsValue[] arguments)
         {
+            //  only a member found by reflection is invoked as a method; a registered one is a delegate
+            if (!DomReflection.IsSupported)
+            {
+                throw DomReflection.NotSupported();
+            }
+
             var description = MethodDescription.Of(method);
             var parameters = description.Parameters;
             var initDict = description.InitDict;
@@ -287,6 +299,8 @@ namespace AngleSharp.Js
             return arguments;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddConstructors(this EngineInstance engine, ObjectInstance ctx, Assembly assembly)
         {
             foreach (var exportedType in assembly.ExportedTypes)
@@ -314,6 +328,8 @@ namespace AngleSharp.Js
         }
 
         //  A namespace is writable and configurable, but not enumerable, like an interface object.
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static PropertyDescriptor CreateNamespaceProperty(EngineInstance engine, ConstructorDefinition definition) =>
             PropertyDescriptor.CreateLazy(
                 new ConstructorRequest(engine, definition),
@@ -324,6 +340,8 @@ namespace AngleSharp.Js
         /// Creates the object of a WebIDL namespace: its static members, its constants and the
         /// interfaces exposed to it (e.g. WebAssembly.Module), but no constructor of its own.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         internal static ObjectInstance CreateNamespace(this EngineInstance engine, ConstructorDefinition definition)
         {
             var obj = new JsObject(engine.Jint);
@@ -369,6 +387,8 @@ namespace AngleSharp.Js
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         internal static IReadOnlyDictionary<String, ConstructorDefinition> SelectConstructors(IEnumerable<Type> exportedTypes)
         {
             var selected = new Dictionary<String, ConstructorCandidate>(StringComparer.Ordinal);
@@ -420,6 +440,8 @@ namespace AngleSharp.Js
             return 0;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddConstructorFunctions(this EngineInstance engine, ObjectInstance ctx, Assembly assembly)
         {
             foreach (var exportedType in assembly.ExportedTypes)
@@ -428,6 +450,8 @@ namespace AngleSharp.Js
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddInstances(this EngineInstance engine, ObjectInstance obj, Assembly assembly)
         {
             foreach (var exportedType in assembly.ExportedTypes)
@@ -436,6 +460,8 @@ namespace AngleSharp.Js
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddConstructor(this EngineInstance engine, ObjectInstance obj, Type type)
         {
             var enumDefinition = type.GetEnumLiteralDefinition();
@@ -506,12 +532,16 @@ namespace AngleSharp.Js
             public Int32 Rank { get; }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddConstructorFunction(this EngineInstance engine, ObjectInstance obj, Type type)
         {
             var apply = type.GetConstructorFunctionAction();
             apply.Invoke(engine, obj);
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static void AddInstance(this EngineInstance engine, ObjectInstance obj, Type type)
         {
             var apply = type.GetInstanceAction();
@@ -599,6 +629,12 @@ namespace AngleSharp.Js
 
             return _boundMethods.GetOrAdd(new BoundMethodKey(method, target.GetType()), static key =>
             {
+                //  only a member found by reflection is invoked as a method; a registered one is a delegate
+                if (!DomReflection.IsSupported)
+                {
+                    throw DomReflection.NotSupported();
+                }
+
                 var name = key.Method.Name;
                 var parameters = Array.ConvertAll(key.Method.GetParameters(), m => m.ParameterType);
 

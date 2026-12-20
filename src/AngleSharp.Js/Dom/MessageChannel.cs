@@ -542,6 +542,12 @@ namespace AngleSharp.Js.Dom
         /// Posts a structured-cloneable message with ports to transfer.
         /// </summary>
         [DomName("postMessage")]
+        public static void PostMessage(this MessagePort port, JsValue message, Object transfer = null) =>
+            port.PostMessage((Object)message, transfer);
+
+        /// <summary>
+        /// Posts a structured-cloneable message with ports to transfer, for .NET.
+        /// </summary>
         public static void PostMessage(this MessagePort port, Object message, Object transfer) =>
             port.PostMessage(message, transfer);
     }

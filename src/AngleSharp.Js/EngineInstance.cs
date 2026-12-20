@@ -20,6 +20,7 @@ namespace AngleSharp.Js
     using Jint.Runtime.Descriptors;
     using Jint.Runtime.Interop;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using AngleSharp.Js.Proxies;
     using System.Runtime.InteropServices;
     using System.Collections;
@@ -105,6 +106,8 @@ namespace AngleSharp.Js
             var creator = window.Document.Context.GetService<EngineCreator>();
             _engine = (creator is null ? new Engine(engineOptions) : creator.Invoke(window, engineOptions))
                 ?? throw new InvalidOperationException("The engine creator must return a Jint engine.");
+            //  Jint has no intrinsic of it to use; taken before any script could replace the global
+            DataViewConstructor = _engine.Global.Get("DataView");
             _regexTimeout = engineOptions.Constraints.RegexTimeout;
             _constraints = engineOptions.Constraints;
             _libs = new LibrarySet(libs);
@@ -123,11 +126,20 @@ namespace AngleSharp.Js
             _document = window.Document;
             _window = (DomNodeInstance)GetDomNode(window);
 
-            foreach (var lib in libs)
+            //  without a registration the libraries are all there is (and there are none with one)
+            if (surface == null)
             {
-                this.AddConstructors(_window, lib);
-                this.AddConstructorFunctions(_window, lib);
-                this.AddInstances(_window, lib);
+                if (!DomReflection.IsSupported)
+                {
+                    throw DomReflection.NotSupported();
+                }
+
+                foreach (var lib in libs)
+                {
+                    this.AddConstructors(_window, lib);
+                    this.AddConstructorFunctions(_window, lib);
+                    this.AddInstances(_window, lib);
+                }
             }
 
             _surface?.Publish(this, _window);
@@ -162,9 +174,19 @@ namespace AngleSharp.Js
         /// <summary>
         /// Gets the names of the WebIDL namespaces (e.g. CSS) of the libraries.
         /// </summary>
-        public ICollection<String> Namespaces => _namespaces ??= _libs.Assemblies.GetDomNamespaces();
+        public ICollection<String> Namespaces
+        {
+            [RequiresUnreferencedCode(DomReflection.Message)]
+            [RequiresDynamicCode(DomReflection.Message)]
+            get => _namespaces ??= _libs.Assemblies.GetDomNamespaces();
+        }
 
         public DomNodeInstance Window => _window;
+
+        /// <summary>
+        /// Gets the DataView constructor of the engine, as it was before scripts ran.
+        /// </summary>
+        public JsValue DataViewConstructor { get; }
 
         /// <summary>
         /// Gets the registered DOM surface, or null if the surface is found by reflection.
@@ -232,7 +254,7 @@ namespace AngleSharp.Js
                 }
                 else if (hasResult)
                 {
-                    var result = completed.GetType().GetProperty(nameof(Task<Object>.Result)).GetValue(completed);
+                    var result = GetResult(completed);
                     //  untyped, so a node is the same object as the one the DOM gives otherwise
                     resolve(result.ToJsValue(this));
                 }
@@ -498,6 +520,12 @@ namespace AngleSharp.Js
 
         public JsValue GetSameObject(Object owner, MethodInfo getter)
         {
+            //  only a getter found by reflection is a method; a registered one is a delegate
+            if (!DomReflection.IsSupported)
+            {
+                throw DomReflection.NotSupported();
+            }
+
             if (getter == null)
             {
                 return JsValue.Undefined;
@@ -670,7 +698,7 @@ namespace AngleSharp.Js
 
             return _functions.GetValue(callback, target =>
             {
-                var invoke = target.GetType().GetTypeInfo().GetDeclaredMethod("Invoke");
+                var invoke = ScriptCallback.GetInvoke(target.GetType());
                 var parameters = invoke.GetParameters();
                 var isVariadic = ScriptCallback.IsVariadic(target.GetType());
                 var function = new ClrFunction(_engine, String.Empty, (self, arguments) => InvokeDelegate(target, parameters, isVariadic, arguments), isVariadic ? 0 : parameters.Length, PropertyFlag.Configurable);
@@ -715,7 +743,7 @@ namespace AngleSharp.Js
                     {
                         var argument = i < arguments.Length ? arguments[i] : JsValue.Undefined;
                         values[i] = argument.IsUndefined() && parameters[i].ParameterType.GetTypeInfo().IsValueType
-                            ? Activator.CreateInstance(parameters[i].ParameterType)
+                            ? parameters[i].ParameterType.GetDefaultValue()
                             : argument.As(parameters[i].ParameterType, this);
                     }
 
@@ -749,9 +777,16 @@ namespace AngleSharp.Js
             return _engine.Intrinsics.ArrayBuffer.Construct(memory.ToArray());
         }
 
+        //  the result of a Task<T>, whose T is only known at runtime
+        [DynamicDependency(nameof(Task<Object>.Result), typeof(Task<>))]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Task<T>.Result is kept by the DynamicDependency.")]
+        private static Object GetResult(Task completed) =>
+            completed.GetType().GetProperty(nameof(Task<Object>.Result)).GetValue(completed);
+
         /// <summary>
         /// Gets a task for what a script gave, which is settled by a promise as it settles.
         /// </summary>
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.ConversionOfDeclaredTypes)]
         public Object ToTask(JsValue value, Type resultType)
         {
             var source = (ITaskSource)Activator.CreateInstance(typeof(TaskSource<>).MakeGenericType(resultType));
@@ -1116,7 +1151,7 @@ namespace AngleSharp.Js
         {
             //  A node indexed like a collection (a form, a select) is a node still: only the node's
             //  proxy holds its event handler attributes (form.onsubmit), and it asks the indexers too.
-            var collection = obj is INode ? null : (_surface != null ? _surface.GetCollection(_prototypes.Canonicalize(type)) : type.GetIndexedCollection());
+            var collection = obj is INode ? null : (_surface != null ? _surface.GetCollection(_prototypes.Canonicalize(type)) : DomReflection.IsSupported ? type.GetIndexedCollection() : throw DomReflection.NotSupported());
 
             if (collection != null)
             {
@@ -1133,7 +1168,7 @@ namespace AngleSharp.Js
         /// </summary>
         private ObjectInstance CreatePrototype(Type type)
         {
-            var shape = _surface != null ? _surface.GetShape(type) : DomShapeCache.GetOrCreate(type, _libs, _engine);
+            var shape = _surface != null ? _surface.GetShape(type) : DomReflection.IsSupported ? DomShapeCache.GetOrCreate(type, _libs, _engine) : throw DomReflection.NotSupported();
             var prototype = shape.Shape.Instantiate(_engine, GetParentPrototype(type, shape.BaseType));
             JsObjectShape.SetHostState(prototype, new DomPrototypeState(this, prototype, shape));
             SetIterator(prototype, shape);

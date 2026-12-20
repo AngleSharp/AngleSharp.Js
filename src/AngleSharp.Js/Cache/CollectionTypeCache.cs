@@ -3,6 +3,7 @@ namespace AngleSharp.Js.Cache
     using AngleSharp.Attributes;
     using AngleSharp.Text;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Concurrent;
     using System.Linq;
     using System.Linq.Expressions;
@@ -19,13 +20,19 @@ namespace AngleSharp.Js.Cache
     /// depends on the type alone, so the cache is process-wide - the reflection runs once per
     /// type however many documents are opened.
     /// </remarks>
+    [RequiresUnreferencedCode(DomReflection.Message)]
+    [RequiresDynamicCode(DomReflection.Message)]
     static class CollectionTypeCache
     {
         private static readonly ConcurrentDictionary<Type, IndexedCollection> _collections = new();
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IndexedCollection GetIndexedCollection(this Type type) =>
             _collections.GetOrAdd(type, static current => Resolve(current));
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IndexedCollection Resolve(Type type)
         {
             MethodInfo indexer = null;
@@ -108,6 +115,8 @@ namespace AngleSharp.Js.Cache
         public static IndexedCollection Create(Func<Object, Int32> length, Func<Object, Int32, Object> item) =>
             new IndexedCollection(length, item);
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IndexedCollection TryCreate(Type type, MethodInfo indexer, MethodInfo length)
         {
             //  What carries the DOM attributes and what can actually be called are not always the
@@ -137,6 +146,8 @@ namespace AngleSharp.Js.Cache
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static MethodInfo ResolvePublic(Type type, MethodInfo declared)
         {
             if (declared.IsPublic && declared.DeclaringType.GetTypeInfo().IsAssignableFrom(type.GetTypeInfo()))

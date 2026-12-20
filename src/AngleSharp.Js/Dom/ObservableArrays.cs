@@ -6,6 +6,7 @@ namespace AngleSharp.Js
     using Jint.Runtime.Interop;
     using Jint.Runtime;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections;
     using System.Collections.Generic;
     using System.Reflection;
@@ -72,6 +73,10 @@ namespace AngleSharp.Js
             return entry.Proxy;
         }
 
+        //  the list is an IList<T>, so ICollection<T> of its T is a type of the application
+        [DynamicDependency("Add", typeof(ICollection<>))]
+        [DynamicDependency("Clear", typeof(ICollection<>))]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The list implements ICollection<T> of the element type, so the instantiation is one of the application; Add and Clear are kept by the DynamicDependency attributes.")]
         private Entry Create(Object list, Type elementType)
         {
             var jint = _engine.Jint;

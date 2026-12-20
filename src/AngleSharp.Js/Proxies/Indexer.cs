@@ -78,6 +78,12 @@ namespace AngleSharp.Js
 
         private MethodInfo ResolveCore(Type targetType)
         {
+            //  only an indexer found by reflection has a declared method to resolve
+            if (!DomReflection.IsSupported)
+            {
+                throw DomReflection.NotSupported();
+            }
+
             //  An interface may re-implement a member of one of its own base interfaces
             //  explicitly, e.g. "T IReadOnlyList<T>.this[Int32 index]" declared on an
             //  IHtmlCollection<T>. Such a member is private and abstract - invoking it

@@ -22,6 +22,17 @@ namespace AngleSharp.Js
     /// </remarks>
     sealed class DomPrototypeState
     {
+        /// <summary>
+        /// Produces the "constructor" value of one engine's prototype. It is the very object
+        /// script reads off the window under the type's name, which is what keeps naming a type
+        /// and asking one of its instances for its constructor the same answer.
+        /// </summary>
+        internal static JsValue CreateConstructor(ObjectInstance prototype)
+        {
+            var state = DomPrototypeState.Of(prototype);
+            return state != null ? state.GetConstructor(state.Shape.Constructor) : JsValue.Undefined;
+        }
+
         private readonly EngineInstance _instance;
         private readonly ObjectInstance _prototype;
         private readonly DomShape _shape;

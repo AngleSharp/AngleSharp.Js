@@ -3,6 +3,7 @@ namespace AngleSharp.Js.Dom
     using AngleSharp.Attributes;
     using AngleSharp.Dom;
     using AngleSharp.Html.Dom;
+    using Jint.Native;
     using System;
     using System.Linq;
 
@@ -68,6 +69,12 @@ namespace AngleSharp.Js.Dom
         /// Posts a message to the window.
         /// </summary>
         [DomName("postMessage")]
+        public void PostMessage(JsValue message, Object targetOrigin = null, Object transfer = null) =>
+            WindowExtensions.PostMessageFrom(_viewer, _target, message, targetOrigin, transfer);
+
+        /// <summary>
+        /// Posts a message to the window, for .NET.
+        /// </summary>
         public void PostMessage(Object message, Object targetOrigin = null, Object transfer = null) =>
             WindowExtensions.PostMessageFrom(_viewer, _target, message, targetOrigin, transfer);
 

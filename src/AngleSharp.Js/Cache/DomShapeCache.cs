@@ -9,6 +9,7 @@ namespace AngleSharp.Js.Cache
     using Jint.Runtime;
     using Jint.Runtime.Interop;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
@@ -24,6 +25,8 @@ namespace AngleSharp.Js.Cache
     /// otherwise have. Shapes are cheap to have several of, so a second configuration simply gets
     /// a second one.
     /// </remarks>
+    [RequiresUnreferencedCode(DomReflection.Message)]
+    [RequiresDynamicCode(DomReflection.Message)]
     static class DomShapeCache
     {
         private static readonly ConcurrentDictionary<ShapeKey, DomShape> _shapes = new();
@@ -103,6 +106,8 @@ namespace AngleSharp.Js.Cache
     /// which forces every member implementation to derive its engine from the receiver rather
     /// than close over one.
     /// </remarks>
+    [RequiresUnreferencedCode(DomReflection.Message)]
+    [RequiresDynamicCode(DomReflection.Message)]
     sealed class DomShapeBuilder
     {
         private const String ConstructorName = "constructor";
@@ -195,7 +200,7 @@ namespace AngleSharp.Js.Cache
             {
                 //  The attributes an eagerly written constructor had, and still resolved on first
                 //  read: a document names a handful of the types an assembly exposes.
-                builder.PerRealmSlot(ConstructorName, CreateConstructor, enumerable: false, writable: true, configurable: true);
+                builder.PerRealmSlot(ConstructorName, DomPrototypeState.CreateConstructor, enumerable: false, writable: true, configurable: true);
             }
 
             var indexers = _numericIndexer != null || _stringIndexerGetter != null || _stringIndexerSetter != null
@@ -212,22 +217,14 @@ namespace AngleSharp.Js.Cache
             return type != typeof(Object) && type != _type ? DomShapeCache.GetOrCreate(type, _libs, engine).Members : null;
         }
 
-        /// <summary>
-        /// Produces the "constructor" value of one engine's prototype. It is the very object
-        /// script reads off the window under the type's name, which is what keeps naming a type
-        /// and asking one of its instances for its constructor the same answer.
-        /// </summary>
-        internal static JsValue CreateConstructor(ObjectInstance prototype)
-        {
-            var state = DomPrototypeState.Of(prototype);
-            return state != null ? state.GetConstructor(state.Shape.Constructor) : JsValue.Undefined;
-        }
 
         /// <summary>
         /// A library can add overloads to a method of the DOM (e.g. addEventListener with options),
         /// as an interface can't get them without breaking who implements it. The members found for a
         /// type include the inherited ones, so that is about the names of everything it is derived from.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private void SetAddedOverloads()
         {
             var names = new HashSet<String>(_type.GetTypeTree()
@@ -254,6 +251,8 @@ namespace AngleSharp.Js.Cache
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private void SetExtensionMembers()
         {
             if (_name == null)
@@ -278,6 +277,8 @@ namespace AngleSharp.Js.Cache
         /// because its C# counterpart is overriding ToString - which only such types do. Without
         /// it the type would answer with its tag, as in String(new URLSearchParams('a=1')).
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private void SetStringifier()
         {
             if (_name != null && !_members.ContainsKey(ToStringName) && _type.GetTypeInfo().IsClass)
@@ -291,6 +292,8 @@ namespace AngleSharp.Js.Cache
             }
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private void SetAllMembers(Type parentType)
         {
             foreach (var type in parentType.GetTypeTree())
@@ -663,6 +666,11 @@ namespace AngleSharp.Js.Cache
 
             private static JsValue Forward(MethodInfo getter, DomPutForwardsAttribute putsForward, JsValue thisObject, JsValue[] arguments)
             {
+                if (!DomReflection.IsSupported)
+                {
+                    throw DomReflection.NotSupported();
+                }
+
                 var instance = thisObject.GetEngineInstance() ?? throw new JavaScriptException("Illegal invocation.");
                 var ep = Array.Empty<Object>();
                 var that = thisObject as IDomProxy ?? instance.Window;

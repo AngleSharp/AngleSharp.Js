@@ -4,11 +4,13 @@ namespace AngleSharp.Js
     using AngleSharp.Dom.Events;
     using Jint;
     using Jint.Native;
+    using AngleSharp.Js.Proxies;
     using Jint.Native.Function;
     using Jint.Native.Object;
     using Jint.Runtime;
     using Jint.Runtime.Interop;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
@@ -211,12 +213,17 @@ namespace AngleSharp.Js
             return factory.Invoke(function, engine);
         }
 
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The type argument is a delegate type, i.e. a reference type, for which the shared code of ToCallback serves.")]
         private static MethodInfo CreateConverter(Type type) =>
             typeof(DomDelegates).GetRuntimeMethod("ToCallback", ToCallbackSignature).MakeGenericMethod(type);
 
+        [DynamicDependency(nameof(EngineInstance.RunCallback), typeof(EngineInstance))]
+        [DynamicDependency("Call", typeof(Function))]
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = DomReflection.CallbackExpression)]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.CallbackExpression)]
         private static Func<Function, EngineInstance, T> CreateFactory<T>()
         {
-            var methodInfo = typeof(T).GetRuntimeMethods().First(m => m.Name == "Invoke");
+            var methodInfo = ScriptCallback.GetInvoke(typeof(T));
             var convert = typeof(EngineExtensions).GetRuntimeMethod("ToJsValue", ToJsValueSignature);
             var mps = methodInfo.GetParameters();
             var parameters = new ParameterExpression[mps.Length];
@@ -246,6 +253,13 @@ namespace AngleSharp.Js
             return Expression.Lambda<Func<Function, EngineInstance, T>>(callback, objExpr, engineExpr).Compile();
         }
 
+        [DynamicDependency("Call", typeof(Function))]
+        [DynamicDependency(nameof(EngineInstance.ReportError), typeof(EngineInstance))]
+        [DynamicDependency(nameof(EngineInstance.EnterScript), typeof(EngineInstance))]
+        [DynamicDependency(nameof(EngineInstance.LeaveScript), typeof(EngineInstance))]
+        [DynamicDependency(nameof(JsValueExtensions.As), typeof(JsValueExtensions))]
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = DomReflection.CallbackExpression)]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = DomReflection.CallbackExpression)]
         private static Expression<T> CreateCallback<T>(MethodInfo methodInfo, ParameterExpression objExpr, ParameterExpression engineExpr, ParameterExpression[] parameters, Boolean hasReceiver, Func<ParameterExpression, Expression> ToJsValue)
         {
             var call = Expression.Call(objExpr, "Call", new Type[0], new Expression[]

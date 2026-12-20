@@ -7,6 +7,7 @@ namespace AngleSharp.Js
     using Jint.Native.Symbol;
     using Jint.Runtime.Descriptors;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Generic;
     using System.Reflection;
 
@@ -133,6 +134,7 @@ namespace AngleSharp.Js
         /// </remarks>
         protected override Boolean HasIndex(UInt32 index) => index < Length;
 
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = DomReflection.InterfacesOfDomTypes)]
         private static Boolean IsIterable(Type type)
         {
             if (type.GetTypeInfo().IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))

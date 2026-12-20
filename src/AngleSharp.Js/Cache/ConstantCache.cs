@@ -2,6 +2,7 @@ namespace AngleSharp.Js.Cache
 {
     using AngleSharp.Attributes;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
@@ -11,6 +12,8 @@ namespace AngleSharp.Js.Cache
     /// The WebIDL constants of the interfaces (e.g. Node.ELEMENT_NODE), which the libraries
     /// declare as the fields of an enum named like the interface owning them.
     /// </summary>
+    [RequiresUnreferencedCode(DomReflection.Message)]
+    [RequiresDynamicCode(DomReflection.Message)]
     static class ConstantCache
     {
         private static readonly ConcurrentDictionary<Assembly, IReadOnlyDictionary<String, KeyValuePair<String, Double>[]>> _constants = new();
@@ -24,6 +27,8 @@ namespace AngleSharp.Js.Cache
             { "AngleSharp.Dom.DomError", "DOMException" },
         };
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static IEnumerable<KeyValuePair<String, Double>> GetConstants(this IEnumerable<Assembly> libs, String name)
         {
             if (name is null)
@@ -36,6 +41,8 @@ namespace AngleSharp.Js.Cache
                 .SelectMany(m => m.TryGetValue(name, out var constants) ? constants : []);
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IReadOnlyDictionary<String, KeyValuePair<String, Double>[]> Collect(Assembly assembly)
         {
             var result = new Dictionary<String, List<KeyValuePair<String, Double>>>(StringComparer.Ordinal);
@@ -83,6 +90,8 @@ namespace AngleSharp.Js.Cache
         private static Boolean IsConstantName(String name) =>
             name.Length > 0 && Char.IsUpper(name[0]) && name.All(c => Char.IsUpper(c) || Char.IsDigit(c) || c == '_');
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IEnumerable<Type> GetTypes(Assembly assembly)
         {
             try

@@ -19,6 +19,12 @@ namespace AngleSharp.Js.Cache
 
         private MethodDescription(MethodBase method)
         {
+            //  only a member found by reflection is invoked as a method; a registered one is a delegate
+            if (!DomReflection.IsSupported)
+            {
+                throw DomReflection.NotSupported();
+            }
+
             var parameters = method.GetParameters();
             var descriptions = new ParameterDescription[parameters.Length];
 

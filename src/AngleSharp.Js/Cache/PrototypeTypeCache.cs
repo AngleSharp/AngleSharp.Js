@@ -3,6 +3,7 @@ namespace AngleSharp.Js.Cache
     using AngleSharp.Attributes;
     using AngleSharp.Dom;
     using System;
+    using System.Diagnostics.CodeAnalysis;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
@@ -60,6 +61,8 @@ namespace AngleSharp.Js.Cache
         /// own, IHtmlDivElement is what names HTMLDivElement - so the class has to be traded
         /// back for the interface first.
         /// </remarks>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static ConstructorDefinition GetConstructorDefinition(this Type type, IEnumerable<Assembly> libs)
         {
             var definition = type.GetConstructorDefinition();
@@ -83,6 +86,8 @@ namespace AngleSharp.Js.Cache
             return definition;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         public static Type GetDomPrototypeType(this Type type, IEnumerable<Assembly> libs)
         {
             var typeInfo = type.GetTypeInfo();
@@ -142,9 +147,13 @@ namespace AngleSharp.Js.Cache
             return null;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IReadOnlyDictionary<String, Type> GetDefiningTypes(Assembly assembly) =>
             _definingTypes.GetOrAdd(assembly, CreateDefiningTypes);
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IReadOnlyDictionary<String, Type> CreateDefiningTypes(Assembly assembly)
         {
             //  Ordinal on purpose: XmlHttpRequest is named "XMLHttpRequest" while the
@@ -187,9 +196,13 @@ namespace AngleSharp.Js.Cache
             return result;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static String GetNameOf(Type type) =>
             type?.GetOfficialName(type.GetTypeInfo().BaseType);
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IReadOnlyDictionary<String, Type> GetExposedTypes(Assembly assembly) =>
             _exposedTypes.GetOrAdd(assembly, CreateExposedTypes);
 
@@ -197,6 +210,8 @@ namespace AngleSharp.Js.Cache
         /// Collects the types a DOM name is exposed by, which is what
         /// <see cref="EngineExtensions.AddConstructors"/> walks - hence exported types only.
         /// </summary>
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IReadOnlyDictionary<String, Type> CreateExposedTypes(Assembly assembly)
         {
             var result = new Dictionary<String, Type>(StringComparer.Ordinal);
@@ -246,6 +261,8 @@ namespace AngleSharp.Js.Cache
             return 0;
         }
 
+        [RequiresUnreferencedCode(DomReflection.Message)]
+        [RequiresDynamicCode(DomReflection.Message)]
         private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
         {
             try

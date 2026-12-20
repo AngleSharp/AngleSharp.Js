@@ -190,6 +190,26 @@ There is no benchmark project in the repository. Measure a claimed improvement w
 profiler on a realistic page (the jQuery and React fixtures are good workloads) rather than
 asserting it, and say in the PR what moved.
 
+## Trimming and AoT
+
+The library is `IsAotCompatible`, so a trim or AoT analyzer warning breaks the build of the
+.NETCoreApp targets. The reflected DOM can't be made trim-safe; the registered one is what a
+trimmed application uses, and the two are kept apart for the analyzers:
+
+- Code only the reflected DOM runs carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`
+  with `DomReflection.Message` (whole classes where all of a class is, e.g. `DomShapeBuilder`).
+- Where shared code reaches it, it is guarded by `DomReflection.IsSupported`, a feature switch
+  the analyzers know as a guard: `if (!DomReflection.IsSupported) { throw DomReflection.NotSupported(); }`
+  at the start of a method only the reflected DOM calls (e.g. one invoking a `MethodInfo`), or
+  `_surface != null ? ... : DomReflection.IsSupported ? ... : throw ...` at a branch. Guards do
+  not reach into lambdas: a lambda needs its own.
+- What the registered DOM runs and still reflects (conversions of arguments, delegates, unions)
+  has `[UnconditionalSuppressMessage]` with a justification from `DomReflection` that says why
+  it holds, or that it is best effort; `[DynamicDependency]` keeps members named by string.
+- `build/AngleSharp.Js.targets` turns the switch off on publishing a trimmed or AoT application.
+- The end-to-end check is a small console app with `PublishAot` (or `PublishTrimmed`) using
+  `WithJs(registration)` and running scripts; `CppCompilerAndLinker=gcc` works without clang.
+
 ## Code conventions
 
 From `.github/CONTRIBUTING.md` and `.editorconfig` — these differ from typical modern C#:

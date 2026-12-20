@@ -185,7 +185,7 @@ namespace AngleSharp.Js.Cache
             //  the very object script reads off the window under the type's name, if there is one
             if (registered.Definition != null)
             {
-                builder.PerRealmSlot(ConstructorName, DomShapeBuilder.CreateConstructor, enumerable: false, writable: true, configurable: true);
+                builder.PerRealmSlot(ConstructorName, DomPrototypeState.CreateConstructor, enumerable: false, writable: true, configurable: true);
             }
 
             return new DomShape(type, registered.BaseType ?? GetRootType(type), registered.Name, builder.Build(), registered.Indexers, registered.Definition, members);

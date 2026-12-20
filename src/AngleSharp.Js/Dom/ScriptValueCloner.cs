@@ -11,6 +11,6 @@ namespace AngleSharp.Js.Dom
     {
         public Object Undefined => JsValue.Undefined;
 
-        public Object Clone(Object value) => StructuredClone.Clone(value);
+        public Object Clone(Object value) => StructuredClone.CloneForHost(value);
     }
 }

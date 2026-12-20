@@ -44,14 +44,14 @@ namespace AngleSharp.Js
 
         public JsValue GetHandler(JsValue thisObject, JsValue[] arguments)
         {
-            var node = thisObject.As<DomNodeInstance>();
+            var node = GetNode(thisObject);
             var registration = node?.GetEventHandler(this);
             return registration?.Function ?? JsValue.Null;
         }
 
         public JsValue SetHandler(JsValue thisObject, JsValue[] arguments)
         {
-            var node = thisObject.As<DomNodeInstance>();
+            var node = GetNode(thisObject);
             var value = arguments.Length > 0 ? arguments[0] : JsValue.Undefined;
 
             if (node != null)
@@ -91,6 +91,19 @@ namespace AngleSharp.Js
             }
 
             return value;
+        }
+
+        //  The handlers of the window are globals, too (onload = ..., or onmessage = ... in a
+        //  worker), whose accessors are called with the global object, which stands for the window.
+        private static DomNodeInstance GetNode(JsValue thisObject)
+        {
+            if (thisObject.As<DomNodeInstance>() is DomNodeInstance node)
+            {
+                return node;
+            }
+
+            var instance = thisObject.GetEngineInstance();
+            return instance != null && ReferenceEquals(thisObject, instance.Jint.Global) ? instance.Window : null;
         }
 
         /// <summary>

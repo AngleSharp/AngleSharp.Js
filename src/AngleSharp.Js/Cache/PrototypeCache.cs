@@ -32,6 +32,6 @@ namespace AngleSharp.Js
         //  Memoized per engine rather than globally: the set of libraries a document uses is what
         //  decides the outcome, and that is fixed for an engine but not for the process.
         public Type Canonicalize(Type type) =>
-            _canonicalTypes.GetOrAdd(type, m => _surface != null ? _surface.Canonicalize(m) : m.GetDomPrototypeType(_libs.Assemblies));
+            _canonicalTypes.GetOrAdd(type, m => _surface != null ? _surface.Canonicalize(m) : DomReflection.IsSupported ? m.GetDomPrototypeType(_libs.Assemblies) : throw DomReflection.NotSupported());
     }
 }
