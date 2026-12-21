@@ -306,6 +306,42 @@ namespace AngleSharp.Js.Tests
             Assert.AreEqual("42", worker.EvaluateInWorker("String(self.__kind)")?.ToString());
         }
 
+        /// <summary>
+        /// The message handler runs on the worker's loop, the evaluation on the calling thread.
+        /// Both are the same engine, and Jint is not thread-safe, so a listener has to hold the
+        /// engine just as a script does - unheld, the read lands in the middle of the writes.
+        /// </summary>
+        [Test]
+        public async Task WorkerListenerAndEvaluationDoNotRunConcurrently()
+        {
+            var config = Configuration.Default
+                .WithJs()
+                .WithEventLoop()
+                .With(new DelayedRequester(0, "self.onmessage = function () { for (var i = 0; i < 200000; i++) { self.__n = i; } self.__done = true; };"))
+                .WithDefaultLoader(new LoaderOptions { IsResourceLoadingEnabled = true });
+
+            var context = BrowsingContext.New(config);
+            var document = await context.OpenAsync(request => request.Content("<!doctype html><div></div>")).ConfigureAwait(false);
+            var worker = new AngleSharp.Js.Dom.Worker(document.DefaultView, "https://example.com/worker.js");
+            var retries = 200;
+
+            while (retries-- > 0 && !worker.IsInitialized && worker.StartupError == null)
+            {
+                await Task.Delay(10).ConfigureAwait(false);
+            }
+
+            worker.PostMessage("go");
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+
+            while (DateTime.UtcNow < deadline && worker.EvaluateInWorker("String(self.__done)")?.ToString() != "true")
+            {
+                //  Between two reads of the counter the handler cannot have moved on.
+                Assert.AreEqual("true", worker.EvaluateInWorker("var a = self.__n, b = self.__n; String(a === b)")?.ToString());
+            }
+
+            Assert.AreEqual("199999", worker.EvaluateInWorker("String(self.__n)")?.ToString());
+        }
+
         [Test]
         public async Task WorkerCanBeConstructedFromClr()
         {

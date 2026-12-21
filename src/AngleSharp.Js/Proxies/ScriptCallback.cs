@@ -63,16 +63,15 @@ namespace AngleSharp.Js.Proxies
         private Object Invoke(IReadOnlyList<Object> arguments)
         {
             var values = new JsValue[arguments?.Count ?? 0];
-
-            for (var i = 0; i < values.Length; i++)
-            {
-                values[i] = arguments[i] == Missing.Value ? JsValue.Undefined : arguments[i].ToJsValue(Engine);
-            }
-
             Engine.EnterScript();
 
             try
             {
+                for (var i = 0; i < values.Length; i++)
+                {
+                    values[i] = arguments[i] == Missing.Value ? JsValue.Undefined : arguments[i].ToJsValue(Engine);
+                }
+
                 return ToClr(Engine.Jint.Call(Function, JsValue.Undefined, values));
             }
             finally

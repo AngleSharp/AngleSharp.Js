@@ -27,6 +27,7 @@ namespace AngleSharp.Js
     using System.Collections.Generic;
     using System.Reflection;
     using System.Runtime.CompilerServices;
+    using System.Threading;
     using System.Threading.Tasks;
 
     /// <summary>
@@ -419,9 +420,20 @@ namespace AngleSharp.Js
             true);
 
         /// <summary>
-        /// Tells that the host is about to run script, e.g. a timer or a listener.
+        /// Tells that the host is about to run script, e.g. a timer or a listener. Holds the
+        /// engine until the matching <see cref="LeaveScript"/>.
         /// </summary>
-        public void EnterScript() => _scriptDepth++;
+        /// <remarks>
+        /// Jint is not thread-safe, and not every entry is a task of this engine's loop: the DOM
+        /// fires listeners on whatever thread dispatches - a worker delivering a message from its
+        /// own loop, or the host running script of the same engine meanwhile. The monitor is
+        /// reentrant, so script dispatching an event into its own listeners does not block.
+        /// </remarks>
+        public void EnterScript()
+        {
+            Monitor.Enter(_engine);
+            _scriptDepth++;
+        }
 
         /// <summary>
         /// Tells that the host ran script. When no other script is running anymore the promise
@@ -430,9 +442,9 @@ namespace AngleSharp.Js
         /// </summary>
         public void LeaveScript()
         {
-            if (_scriptDepth == 1)
+            try
             {
-                lock (_engine)
+                if (_scriptDepth == 1)
                 {
                     try
                     {
@@ -444,8 +456,11 @@ namespace AngleSharp.Js
                     }
                 }
             }
-
-            _scriptDepth--;
+            finally
+            {
+                _scriptDepth--;
+                Monitor.Exit(_engine);
+            }
         }
 
         internal void RunTask(Action action)

@@ -30,16 +30,15 @@ namespace AngleSharp.Js
         {
             arguments = arguments ?? Array.Empty<Object>();
             var values = new JsValue[arguments.Length];
-
-            for (var i = 0; i < values.Length; i++)
-            {
-                values[i] = arguments[i].ToJsValue(_engine);
-            }
-
             _engine.EnterScript();
 
             try
             {
+                for (var i = 0; i < values.Length; i++)
+                {
+                    values[i] = arguments[i].ToJsValue(_engine);
+                }
+
                 var receiver = thisArgument != null ? thisArgument.ToJsValue(_engine) : JsValue.Undefined;
                 var result = _function.Call(receiver, values);
                 return resultType != null ? result.As(resultType, _engine) : result.FromJsValue();

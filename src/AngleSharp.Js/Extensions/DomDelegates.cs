@@ -134,15 +134,15 @@ namespace AngleSharp.Js
 
         private static DomEventHandler CreateListener(this Function function, EngineInstance engine) => (obj, ev) =>
         {
-            var objAsJs = obj.ToJsValue(engine);
-            var evAsJs = ev.ToJsValue(engine);
-            var previous = engine.CurrentEvent;
-
+            //  converting obj and ev is already work of the engine, so it is held from here on
             engine.EnterScript();
-            engine.CurrentEvent = evAsJs;
+            var previous = engine.CurrentEvent;
 
             try
             {
+                var objAsJs = obj.ToJsValue(engine);
+                var evAsJs = ev.ToJsValue(engine);
+                engine.CurrentEvent = evAsJs;
                 function.Call(objAsJs, new[] { evAsJs });
             }
             catch (JavaScriptException jsException)
@@ -162,13 +162,14 @@ namespace AngleSharp.Js
         /// </summary>
         public static DomEventHandler ToEventHandler(this Function function, EngineInstance engine) => (obj, ev) =>
         {
-            var sender = obj.ToJsValue(engine);
-            var previous = engine.CurrentEvent;
             engine.EnterScript();
-            engine.CurrentEvent = ev.ToJsValue(engine);
+            var previous = engine.CurrentEvent;
 
             try
             {
+                var sender = obj.ToJsValue(engine);
+                engine.CurrentEvent = ev.ToJsValue(engine);
+
                 //  the onerror of a window is the one handler not getting the event
                 if (obj is IWindow && ev is ErrorEvent error)
                 {
